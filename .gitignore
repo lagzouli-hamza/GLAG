@@ -1,0 +1,29 @@
+# Secrets
+.env
+backend/.env
+frontend/.env
+*.local
+
+# Dependencies
+node_modules/
+frontend/node_modules/
+
+# Build output
+target/
+backend/target/
+dist/
+frontend/dist/
+
+# Local databases
+backend/data/
+*.mv.db
+*.lock.db
+
+# Logs
+*.log
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
