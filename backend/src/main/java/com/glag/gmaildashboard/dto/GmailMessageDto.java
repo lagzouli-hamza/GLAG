@@ -15,6 +15,7 @@ public record GmailMessageDto(
         String subject,
         String snippet,
         Instant receivedAt,
-        boolean read
+        boolean read,
+        EmailAuthDto auth
 ) {
 }

@@ -23,6 +23,8 @@ import {
 } from './api';
 import './styles.css';
 
+const RECENT_COUNT = 15;
+
 const VIEWS = {
   DASHBOARD: 'dashboard',
   MAILBOXES: 'mailboxes',
@@ -422,7 +424,7 @@ function Dashboard({ accounts, onConnect, onOpenInbox }) {
   const [copyStatus, setCopyStatus] = useState('');
   const activeAccounts = accounts.filter((account) => account.active);
   const previewLabels = filters.label === 'ALL'
-    ? ['INBOX']
+    ? ['INBOX', 'SPAM']
     : [filters.label];
 
   function updateFilter(name, value) {
@@ -472,7 +474,7 @@ function Dashboard({ accounts, onConnect, onOpenInbox }) {
       activeAccounts.forEach(async (account) => {
         try {
           const labelResults = await Promise.all(
-            previewLabels.map((label) => getAccountMessages(account.id, label, '', 20))
+            previewLabels.map((label) => getAccountMessages(account.id, label, '', RECENT_COUNT))
           );
           const result = {
             status: 'ready',
@@ -480,7 +482,7 @@ function Dashboard({ accounts, onConnect, onOpenInbox }) {
               .flat()
               .filter(uniqueMessageFilter())
               .sort((a, b) => new Date(b.receivedAt || 0) - new Date(a.receivedAt || 0))
-              .slice(0, 20),
+              .slice(0, RECENT_COUNT),
           };
           if (!cancelled) {
             setMailboxes((current) => ({ ...current, [account.id]: result }));
@@ -685,12 +687,39 @@ function MailboxMessageCard({ message, tone, onSearchToken }) {
           {domain || 'domain n/a'}
         </button>
       </div>
+      <AuthResults auth={message.auth} />
       <div className="mailbox-card-footer">
         <span className={`mailbox-pill ${message.label?.toLowerCase()}`}>{labelName(message.label)}</span>
         <time>{relativeTime(message.receivedAt)}</time>
       </div>
     </div>
   );
+}
+
+function AuthResults({ auth }) {
+  const rows = [
+    ['SPF', auth?.spf, auth?.spfDomain],
+    ['DKIM', auth?.dkim, auth?.dkimDomain],
+    ['DMARC', auth?.dmarc, ''],
+  ];
+
+  return (
+    <span className="auth-results">
+      {rows.map(([name, result, domain]) => (
+        <span className="auth-row" key={name} title={`${name}: ${result || 'n/a'}${domain ? ` (${domain})` : ''}`}>
+          <span className="auth-name">{name}</span>
+          <span className={`auth-badge ${authTone(result)}`}>{result || 'n/a'}</span>
+          {domain && <span className="auth-domain">{domain}</span>}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function authTone(result) {
+  if (result === 'pass') return 'pass';
+  if (['fail', 'softfail', 'permerror', 'temperror', 'policy'].includes(result)) return 'fail';
+  return 'neutral';
 }
 
 function Stat({ label, value }) {
@@ -773,6 +802,10 @@ function MessageList({ loading, messages, selectedMessage, onSelect }) {
           </div>
           <strong>{message.subject || '(Sans sujet)'}</strong>
           <p>{message.snippet}</p>
+          <div className="message-origin">
+            {extractIpsFromMessage(message)[0] || 'IP n/a'} · {senderDomain(message) || 'domain n/a'}
+          </div>
+          <AuthResults auth={message.auth} />
           <div className="message-footer">
             <span>{message.accountEmail}</span>
             <span className={`label ${message.label?.toLowerCase()}`}>{message.label}</span>
@@ -870,7 +903,7 @@ function labelName(label) {
 function uniqueMessageFilter() {
   const seen = new Set();
   return (message) => {
-    const key = `${message.accountId}-${message.id}`;
+    const key = `${message.accountId}-${message.label}-${message.id}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -896,11 +929,7 @@ function matchesText(value, query) {
 }
 
 function extractIpsFromMessage(message) {
-  if (Array.isArray(message.sourceIps) && message.sourceIps.length > 0) {
-    return message.sourceIps;
-  }
-  const text = `${message.sender || ''} ${message.subject || ''} ${message.snippet || ''}`;
-  return text.match(/\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g) || [];
+  return message.sourceIps || [];
 }
 
 function senderDomain(messageOrSender) {

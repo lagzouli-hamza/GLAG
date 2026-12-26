@@ -153,6 +153,9 @@ public class ImapMailService {
     }
 
     private GmailMessageDto toDto(GmailAccount account, String label, Message message) throws Exception {
+        List<String> authResults = headers(message, "Authentication-Results");
+        String domain = senderDomain(addresses(message.getFrom()));
+        String ip = EmailAuthParser.senderIp(headers(message, "Received-SPF"), authResults, headers(message, "Received"));
         return new GmailMessageDto(
                 String.valueOf(message.getMessageNumber()),
                 account.getId(),
@@ -160,13 +163,19 @@ public class ImapMailService {
                 "",
                 label,
                 addresses(message.getFrom()),
-                senderDomain(addresses(message.getFrom())),
-                List.of(),
+                domain,
+                ip == null ? List.of() : List.of(ip),
                 subject(message),
                 snippet(extractText(message)),
                 receivedAt(message),
-                message.isSet(Flags.Flag.SEEN)
+                message.isSet(Flags.Flag.SEEN),
+                EmailAuthParser.parse(authResults, domain)
         );
+    }
+
+    private List<String> headers(Message message, String name) throws Exception {
+        String[] values = message.getHeader(name);
+        return values == null ? List.of() : List.of(values);
     }
 
     private boolean matches(GmailMessageDto message, String query) {

@@ -1,0 +1,22 @@
+# Free hosting: Render runs the app, Neon holds the database.
+services:
+  - type: web
+    name: glag
+    runtime: docker
+    plan: free
+    branch: online
+    envVars:
+      - key: TOKEN_ENCRYPTION_SECRET
+        generateValue: true
+      - key: APP_PASSWORD
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_USERNAME
+        sync: false
+      - key: DATABASE_PASSWORD
+        sync: false

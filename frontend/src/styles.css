@@ -1442,3 +1442,58 @@ select,
     flex: 1;
   }
 }
+
+.mailbox-cards {
+  grid-auto-columns: 264px;
+}
+
+.auth-results {
+  display: grid;
+  gap: 3px;
+  margin: 4px 0;
+}
+
+.auth-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11px;
+}
+
+.auth-name {
+  flex: 0 0 42px;
+  color: #34445a;
+  font-weight: 700;
+}
+
+.auth-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: #5b6b7c;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.auth-badge.pass {
+  background: #1e6b34;
+}
+
+.auth-badge.fail {
+  background: #b42318;
+}
+
+.auth-domain {
+  min-width: 0;
+  overflow: hidden;
+  color: #34445a;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-origin {
+  margin-top: 6px;
+  color: #34445a;
+  font-size: 12px;
+}

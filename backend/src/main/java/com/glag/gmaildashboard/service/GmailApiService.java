@@ -25,18 +25,15 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Comparator;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 @Service
 public class GmailApiService {
     private static final int DEFAULT_MAX_RESULTS = 30;
-    private static final Pattern IPV4_PATTERN = Pattern.compile("\\b(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\b");
     private static final Pattern EMAIL_DOMAIN_PATTERN = Pattern.compile("@([^>\\s,;]+)");
 
     private final AppProperties properties;
@@ -175,6 +172,9 @@ public class GmailApiService {
     }
 
     private GmailMessageDto toDto(GmailAccount account, String label, Message message) {
+        List<String> authResults = headers(message, "Authentication-Results");
+        String domain = senderDomain(header(message, "From"));
+        String ip = EmailAuthParser.senderIp(headers(message, "Received-SPF"), authResults, headers(message, "Received"));
         return new GmailMessageDto(
                 message.getId(),
                 account.getId(),
@@ -182,12 +182,13 @@ public class GmailApiService {
                 message.getThreadId(),
                 label,
                 header(message, "From"),
-                senderDomain(header(message, "From")),
-                sourceIps(message),
+                domain,
+                ip == null ? List.of() : List.of(ip),
                 defaultString(header(message, "Subject"), "(No subject)"),
                 message.getSnippet(),
                 receivedAt(message),
-                isRead(message)
+                isRead(message),
+                EmailAuthParser.parse(authResults, domain)
         );
     }
 
@@ -245,27 +246,15 @@ public class GmailApiService {
                 .orElse("");
     }
 
-    private List<String> headers(Message message, List<String> names) {
+    private List<String> headers(Message message, String name) {
         if (message.getPayload() == null || message.getPayload().getHeaders() == null) {
             return List.of();
         }
-        Set<String> wanted = new LinkedHashSet<>(names.stream().map(value -> value.toLowerCase(Locale.ROOT)).toList());
         return message.getPayload().getHeaders().stream()
-                .filter(header -> wanted.contains(header.getName().toLowerCase(Locale.ROOT)))
+                .filter(header -> name.equalsIgnoreCase(header.getName()))
                 .map(MessagePartHeader::getValue)
                 .filter(value -> value != null && !value.isBlank())
                 .toList();
-    }
-
-    private List<String> sourceIps(Message message) {
-        Set<String> ips = new LinkedHashSet<>();
-        for (String value : headers(message, List.of("Received", "Authentication-Results", "Received-SPF"))) {
-            Matcher matcher = IPV4_PATTERN.matcher(value);
-            while (matcher.find()) {
-                ips.add(matcher.group());
-            }
-        }
-        return new ArrayList<>(ips);
     }
 
     private String senderDomain(String sender) {

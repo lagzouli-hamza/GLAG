@@ -82,6 +82,10 @@ $env:FRONTEND_URL="http://localhost:5173"
 mvn spring-boot:run
 ```
 
+Par defaut le backend ecoute seulement sur `127.0.0.1`: seul votre ordinateur peut lire les emails.
+
+Le dashboard affiche les 15 derniers emails recus par boite (Inbox + Spam) avec l'IP d'envoi, le domaine de l'expediteur et les resultats SPF, DKIM et DMARC calcules par Gmail.
+
 ## PostgreSQL Neon
 
 En production, le backend utilise PostgreSQL. Creez une base Neon Free, puis configurez:
@@ -140,31 +144,20 @@ Ouvrez `http://localhost:5173`.
 
 ## Deploiement gratuit
 
-Frontend Vercel Free:
+Le `Dockerfile` a la racine construit une seule image (frontend + API). En ligne, l'app refuse de demarrer sans `APP_PASSWORD` (12 caracteres minimum) et `TOKEN_ENCRYPTION_SECRET`. Login: `admin` (ou `APP_USERNAME`) + `APP_PASSWORD`. Sur Render, `render.yaml` prepare tout et l'URL publique est detectee toute seule. Ailleurs, mettez-la dans `FRONTEND_URL` et `GOOGLE_REDIRECT_URI` (`.../api/google/callback`). Utilisez cette image unique: le login ne fonctionne pas si le frontend est heberge sur un autre domaine.
+
+Variables:
 
 ```text
-Root directory: frontend
-Build command: npm run build
-Output directory: dist
-Environment:
-  VITE_API_URL=https://mon-backend-render.onrender.com
-```
-
-Backend Render Free:
-
-```text
-Root directory: backend
-Build command: mvn -DskipTests package
-Start command: java -jar target/gmail-dashboard-0.0.1-SNAPSHOT.jar
-Environment:
-  GOOGLE_CLIENT_ID=...
-  GOOGLE_CLIENT_SECRET=...
-  GOOGLE_REDIRECT_URI=https://mon-backend-render.onrender.com/api/google/callback
-  TOKEN_ENCRYPTION_SECRET=une-cle-longue-de-32-caracteres-minimum
-  DATABASE_URL=jdbc:postgresql://HOST.neon.tech/DB?sslmode=require
-  DATABASE_USERNAME=...
-  DATABASE_PASSWORD=...
-  FRONTEND_URL=https://mon-app.vercel.app
+APP_PASSWORD=...
+TOKEN_ENCRYPTION_SECRET=une-cle-longue-de-32-caracteres-minimum
+GOOGLE_CLIENT_ID=...
+GOOGLE_CLIENT_SECRET=...
+GOOGLE_REDIRECT_URI=https://MON-APP/api/google/callback
+FRONTEND_URL=https://MON-APP
+DATABASE_URL=jdbc:postgresql://HOST:5432/DB
+DATABASE_USERNAME=...
+DATABASE_PASSWORD=...
 ```
 
 ## Securite
