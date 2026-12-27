@@ -60,7 +60,8 @@ public class SecurityConfig {
 
     @Bean
     public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
+        // Checked on every request, and the hash only ever lives in memory: the cheapest cost is enough.
+        return new BCryptPasswordEncoder(4);
     }
 
     @Bean

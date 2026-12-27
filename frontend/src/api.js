@@ -53,6 +53,10 @@ export function getAccountMessages(accountId, label, query, max) {
   return request(`/api/gmail/${accountId}/messages?${params.toString()}`);
 }
 
+export function getRecentMessages(accountId, max) {
+  return request(`/api/gmail/${accountId}/recent?max=${max}`);
+}
+
 export function getAllMessages(label, accountId, query) {
   const params = new URLSearchParams();
   if (accountId && accountId !== 'all') params.set('accountId', accountId);

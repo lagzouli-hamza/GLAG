@@ -30,6 +30,15 @@ public class GmailController {
         return gmailApiService.getMessages(accountId, label, q, max);
     }
 
+    /** Polled by the dashboard: latest Inbox and Spam messages in one list. */
+    @GetMapping("/{accountId}/recent")
+    public List<GmailMessageDto> recent(
+            @PathVariable Long accountId,
+            @RequestParam(defaultValue = "15") int max
+    ) {
+        return gmailApiService.getRecentMessages(accountId, max);
+    }
+
     @GetMapping("/{accountId}/messages/{messageId}")
     public GmailMessageDetailDto messageDetail(
             @PathVariable Long accountId,

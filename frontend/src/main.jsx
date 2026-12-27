@@ -1,17 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import {
-  AlertCircle,
-  Archive,
-  ChevronLeft,
-  ChevronRight,
-  Copy,
-  Mail,
-  MailPlus,
-  RefreshCw,
-  Search,
-  Trash2,
-} from 'lucide-react';
+import { Activity, AlertCircle, Mail, MailPlus, Moon, Radar, RefreshCw, Search, Sun, Trash2 } from 'lucide-react';
 import {
   createMailboxLink,
   deleteAccount,
@@ -21,9 +10,10 @@ import {
   getMessageDetail,
   redirectMailboxToken,
 } from './api';
+import { AuthResults, Monitor } from './Monitor';
+import { formatDate, senderDomain } from './format';
+import '@fontsource-variable/inter';
 import './styles.css';
-
-const RECENT_COUNT = 15;
 
 const VIEWS = {
   DASHBOARD: 'dashboard',
@@ -32,6 +22,16 @@ const VIEWS = {
   ALL_SPAM: 'all-spam',
   ACCOUNT: 'account',
 };
+
+function initialTheme() {
+  try {
+    const saved = localStorage.getItem('glag-theme');
+    if (saved) return saved;
+  } catch {
+    // Fall back to the system setting.
+  }
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
 
 function App() {
   const [accounts, setAccounts] = useState([]);
@@ -49,6 +49,21 @@ function App() {
   const [toast, setToast] = useState('');
   const [mailboxLink, setMailboxLink] = useState(null);
   const [addMailboxOpen, setAddMailboxOpen] = useState(false);
+  const [theme, setTheme] = useState(initialTheme);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  function toggleTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    try {
+      localStorage.setItem('glag-theme', next);
+    } catch {
+      // The choice just won't be remembered.
+    }
+  }
 
   useEffect(() => {
     const mailboxMatch = window.location.pathname.match(/^\/newmailbox\/([^/]+)$/);
@@ -162,11 +177,10 @@ function App() {
       <Sidebar
         accounts={accounts}
         view={view}
-        selectedAccountId={selectedAccountId}
+        theme={theme}
         onView={setView}
-        onAccount={openAccount}
         onConnect={handleConnectGmail}
-        onDeleteAccount={handleDeleteAccount}
+        onTheme={toggleTheme}
       />
 
       <main className="main-panel">
@@ -186,7 +200,7 @@ function App() {
         )}
 
         {view === VIEWS.DASHBOARD ? (
-          <Dashboard accounts={accounts} onConnect={handleConnectGmail} onOpenInbox={() => setView(VIEWS.ALL_INBOX)} />
+          <Monitor accounts={activeAccounts} onConnect={handleConnectGmail} />
         ) : view === VIEWS.MAILBOXES ? (
           <MailboxManager
             accounts={accounts}
@@ -293,46 +307,35 @@ function MailboxLinkModal({ link, onClose }) {
   );
 }
 
-function Sidebar({ accounts, view, selectedAccountId, onView, onAccount, onConnect, onDeleteAccount }) {
+function Sidebar({ accounts, view, theme, onView, onConnect, onTheme }) {
+  const isManager = view === VIEWS.MAILBOXES || view === VIEWS.ACCOUNT;
   return (
     <aside className="sidebar">
       <div className="brand">
-        <div className="brand-mark"><Mail size={20} /></div>
+        <div className="brand-mark"><Radar size={20} /></div>
         <div>
-          <strong>Gmail Hub</strong>
-          <span>Multi-comptes</span>
+          <strong>GLAG</strong>
+          <span>Suivi des boîtes Gmail</span>
         </div>
       </div>
 
-      <button className={`nav-item ${view === VIEWS.DASHBOARD ? 'active' : ''}`} onClick={() => onView(VIEWS.DASHBOARD)}>
-        <Archive size={18} /> Dashboard
-      </button>
+      <nav>
+        <button className={`nav-item ${view === VIEWS.DASHBOARD ? 'active' : ''}`} onClick={() => onView(VIEWS.DASHBOARD)}>
+          <Activity size={18} /> Monitoring
+        </button>
+        <button className={`nav-item ${isManager ? 'active' : ''}`} onClick={() => onView(VIEWS.MAILBOXES)}>
+          <Mail size={18} /> Boîtes <span className="nav-count">{accounts.length}</span>
+        </button>
+      </nav>
 
-      <button className={`nav-item ${view === VIEWS.MAILBOXES ? 'active' : ''}`} onClick={() => onView(VIEWS.MAILBOXES)}>
-        <Mail size={18} /> Gestion boîtes
-      </button>
-
-      <div className="sidebar-section">
-        <div className="section-title">Comptes Gmail</div>
-        <div className="account-list">
-          {accounts.length === 0 && <div className="empty-small">Aucun compte connecté</div>}
-          {accounts.map((account) => (
-            <div className={`account-row ${String(account.id) === selectedAccountId ? 'selected' : ''}`} key={account.id}>
-              <button onClick={() => onAccount(account.id)}>
-                <span className={`status-dot ${account.status?.toLowerCase()}`} />
-                <span>{account.email}</span>
-              </button>
-              <button className="icon-button" title="Désactiver" onClick={() => onDeleteAccount(account.id)}>
-                <Trash2 size={15} />
-              </button>
-            </div>
-          ))}
-        </div>
+      <div className="sidebar-end">
+        <button className="nav-item" onClick={onTheme}>
+          {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />} {theme === 'dark' ? 'Mode clair' : 'Mode sombre'}
+        </button>
+        <button className="primary-button" onClick={onConnect}>
+          <MailPlus size={18} /> Ajouter une boîte
+        </button>
       </div>
-
-      <button className="connect-button" onClick={onConnect}>
-        <MailPlus size={18} /> Ajouter boîte Gmail
-      </button>
     </aside>
   );
 }
@@ -344,8 +347,7 @@ function MailboxManager({ accounts, onConnect, onOpenAccount, onDeleteAccount })
     <section className="mailbox-manager">
       <div className="dashboard-header mailbox-header">
         <div>
-          <p className="eyebrow">Base données Gmail</p>
-          <h1>Gestion boîtes</h1>
+                    <h1>Boîtes</h1>
         </div>
         <button className="primary-button" onClick={onConnect}>
           <MailPlus size={18} /> Ajouter boîte Gmail
@@ -411,333 +413,12 @@ function MailboxManager({ accounts, onConnect, onOpenAccount, onDeleteAccount })
   );
 }
 
-function Dashboard({ accounts, onConnect, onOpenInbox }) {
-  const [mailboxes, setMailboxes] = useState({});
-  const [filters, setFilters] = useState({
-    text: '',
-    from: '',
-    subject: '',
-    ip: '',
-    domain: '',
-    label: 'ALL',
-  });
-  const [copyStatus, setCopyStatus] = useState('');
-  const activeAccounts = accounts.filter((account) => account.active);
-  const previewLabels = filters.label === 'ALL'
-    ? ['INBOX', 'SPAM']
-    : [filters.label];
-
-  function updateFilter(name, value) {
-    setFilters((current) => ({ ...current, [name]: value }));
-  }
-
-  function applySearchToken(value) {
-    setFilters((current) => ({
-      ...current,
-      text: value,
-      from: '',
-      subject: '',
-      ip: '',
-      domain: '',
-    }));
-  }
-
-  async function copyVisibleIps() {
-    const ips = activeAccounts
-      .flatMap((account) => mailboxes[account.id]?.messages || [])
-      .filter((message) => messageMatchesFilters(message, filters))
-      .flatMap((message) => extractIpsFromMessage(message));
-    const uniqueIps = [...new Set(ips)];
-    if (uniqueIps.length === 0) {
-      setCopyStatus('Aucun IP');
-      return;
-    }
-    await navigator.clipboard.writeText(uniqueIps.join('\n'));
-    setCopyStatus(`${uniqueIps.length} IP copiés`);
-    window.setTimeout(() => setCopyStatus(''), 1800);
-  }
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadMailboxPreview() {
-      if (activeAccounts.length === 0) {
-        setMailboxes({});
-        return;
-      }
-
-      setMailboxes(Object.fromEntries(activeAccounts.map((account) => [
-        account.id,
-        { status: 'loading', messages: [] },
-      ])));
-
-      activeAccounts.forEach(async (account) => {
-        try {
-          const labelResults = await Promise.all(
-            previewLabels.map((label) => getAccountMessages(account.id, label, '', RECENT_COUNT))
-          );
-          const result = {
-            status: 'ready',
-            messages: labelResults
-              .flat()
-              .filter(uniqueMessageFilter())
-              .sort((a, b) => new Date(b.receivedAt || 0) - new Date(a.receivedAt || 0))
-              .slice(0, RECENT_COUNT),
-          };
-          if (!cancelled) {
-            setMailboxes((current) => ({ ...current, [account.id]: result }));
-          }
-        } catch (err) {
-          if (!cancelled) {
-            setMailboxes((current) => ({
-              ...current,
-              [account.id]: { status: 'error', message: err.name === 'AbortError' ? 'Timeout Gmail. Réessayez.' : err.message, messages: [] },
-            }));
-          }
-        }
-      });
-    }
-
-    loadMailboxPreview();
-    return () => {
-      cancelled = true;
-    };
-  }, [accounts, filters.label]);
-
-  return (
-    <section className="dashboard">
-      <div className="dashboard-header mailbox-header">
-        <div>
-          <p className="eyebrow">Gestion Gmail</p>
-          <h1>Boîtes connectées</h1>
-        </div>
-        <button className="primary-button" onClick={onConnect}><MailPlus size={18} /> Ajouter boîte Gmail</button>
-      </div>
-
-      <div className="mailbox-tools">
-        <div className="mailbox-search">
-          <Search size={18} />
-          <input
-            value={filters.text}
-            onChange={(event) => updateFilter('text', event.target.value)}
-            placeholder="Search by address, domain, subject or ESP"
-          />
-        </div>
-        <select value={filters.label} onChange={(event) => updateFilter('label', event.target.value)}>
-          <option value="ALL">All labels</option>
-          <option value="PRIMARY">Primary</option>
-          <option value="INBOX">Inbox</option>
-          <option value="SPAM">Spam</option>
-          <option value="FORUMS">Forums</option>
-          <option value="PROMOTIONS">Promotions</option>
-          <option value="UPDATES">Updates</option>
-        </select>
-        <button type="button" className="secondary-button" onClick={copyVisibleIps}>
-          <Copy size={16} /> Copy IPs
-        </button>
-        {copyStatus && <span className="copy-status">{copyStatus}</span>}
-      </div>
-
-      {activeAccounts.length === 0 ? (
-        <div className="mailbox-empty">
-          <Mail size={36} />
-          <strong>Aucune boîte connectée</strong>
-          <span>Ajoute une boîte Gmail, ouvre le lien généré, puis accepte la permission Google.</span>
-          <button className="primary-button" onClick={onConnect}><MailPlus size={18} /> Ajouter boîte Gmail</button>
-        </div>
-      ) : (
-        <div className="mailbox-board">
-          {activeAccounts.map((account) => (
-            <MailboxRow
-              key={account.id}
-              account={account}
-              mailbox={mailboxes[account.id]}
-              filters={filters}
-              onSearchToken={applySearchToken}
-              onOpenInbox={onOpenInbox}
-            />
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
-function MailboxRow({ account, mailbox, filters, onSearchToken, onOpenInbox }) {
-  const messages = mailbox?.messages || [];
-  const visibleMessages = useMemo(
-    () => messages.filter((message) => messageMatchesFilters(message, filters)),
-    [messages, filters]
-  );
-  const loading = mailbox?.status === 'loading' || !mailbox;
-  const scrollRef = useRef(null);
-  const [scrollState, setScrollState] = useState({ left: false, right: false });
-
-  function updateScrollState() {
-    const element = scrollRef.current;
-    if (!element) return;
-    const maxLeft = element.scrollWidth - element.clientWidth;
-    setScrollState({
-      left: element.scrollLeft > 4,
-      right: element.scrollLeft < maxLeft - 4,
-    });
-  }
-
-  function scrollMailbox(direction) {
-    const element = scrollRef.current;
-    if (!element) return;
-    element.scrollBy({ left: direction * Math.max(420, element.clientWidth * 0.75), behavior: 'smooth' });
-    window.setTimeout(updateScrollState, 280);
-  }
-
-  useEffect(() => {
-    updateScrollState();
-    window.addEventListener('resize', updateScrollState);
-    return () => window.removeEventListener('resize', updateScrollState);
-  }, [visibleMessages.length, loading]);
-
-  return (
-    <div className="mailbox-row">
-      <div className="mailbox-account">
-        <div className="gmail-badge">
-          <Mail size={42} />
-        </div>
-        <strong>{account.email}</strong>
-        <span>{account.googleUserId === 'imap' ? 'Gmail connecté' : 'Gmail OAuth'}</span>
-        <small>{account.status}</small>
-      </div>
-
-      <div className="mailbox-track">
-        <button
-          type="button"
-          className="row-scroll-button left"
-          onClick={() => scrollMailbox(-1)}
-          disabled={!scrollState.left}
-          aria-label="Scroll left"
-        >
-          <ChevronLeft size={18} />
-        </button>
-        <div className="mailbox-scroll" ref={scrollRef} onScroll={updateScrollState}>
-          <div className="mailbox-cards">
-        {loading && messages.length === 0 && (
-          <div className="mailbox-card muted-card">Chargement...</div>
-        )}
-        {mailbox?.status === 'error' && (
-          <div className="mailbox-card error-card">
-            <strong>Erreur connexion</strong>
-            <span>{mailbox.message}</span>
-          </div>
-        )}
-        {!loading && mailbox?.status !== 'error' && visibleMessages.length === 0 && (
-          <button className="mailbox-card muted-card" onClick={onOpenInbox}>
-            <strong>Aucun email récent</strong>
-            <span>Ouvrir Inbox</span>
-          </button>
-        )}
-            {visibleMessages.map((message, index) => (
-              <MailboxMessageCard
-                key={`${message.accountId}-${message.label}-${message.id}`}
-                message={message}
-                tone={index}
-                onSearchToken={onSearchToken}
-              />
-            ))}
-          </div>
-        </div>
-        <button
-          type="button"
-          className="row-scroll-button right"
-          onClick={() => scrollMailbox(1)}
-          disabled={!scrollState.right}
-          aria-label="Scroll right"
-        >
-          <ChevronRight size={18} />
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function MailboxMessageCard({ message, tone, onSearchToken }) {
-  const ips = extractIpsFromMessage(message);
-  const domain = senderDomain(message);
-
-  return (
-    <div className={`mailbox-card tone-${tone % 6} ${message.read ? '' : 'unread'}`}>
-      <strong title={message.sender}>{shortSender(message.sender)}</strong>
-      <b title={message.accountEmail}>{message.accountEmail}</b>
-      <p title={message.subject}>{message.subject || '(Sans sujet)'}</p>
-      <div className="mailbox-meta-row">
-        <button
-          type="button"
-          className="mailbox-meta-chip"
-          title={ips.join(', ') || 'No IP found'}
-          disabled={!ips[0]}
-          onClick={() => onSearchToken(ips[0])}
-        >
-          {ips[0] || 'IP n/a'}
-        </button>
-        <button
-          type="button"
-          className="mailbox-meta-chip"
-          title={domain || 'No sender domain'}
-          disabled={!domain}
-          onClick={() => onSearchToken(domain)}
-        >
-          {domain || 'domain n/a'}
-        </button>
-      </div>
-      <AuthResults auth={message.auth} />
-      <div className="mailbox-card-footer">
-        <span className={`mailbox-pill ${message.label?.toLowerCase()}`}>{labelName(message.label)}</span>
-        <time>{relativeTime(message.receivedAt)}</time>
-      </div>
-    </div>
-  );
-}
-
-function AuthResults({ auth }) {
-  const rows = [
-    ['SPF', auth?.spf, auth?.spfDomain],
-    ['DKIM', auth?.dkim, auth?.dkimDomain],
-    ['DMARC', auth?.dmarc, ''],
-  ];
-
-  return (
-    <span className="auth-results">
-      {rows.map(([name, result, domain]) => (
-        <span className="auth-row" key={name} title={`${name}: ${result || 'n/a'}${domain ? ` (${domain})` : ''}`}>
-          <span className="auth-name">{name}</span>
-          <span className={`auth-badge ${authTone(result)}`}>{result || 'n/a'}</span>
-          {domain && <span className="auth-domain">{domain}</span>}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-function authTone(result) {
-  if (result === 'pass') return 'pass';
-  if (['fail', 'softfail', 'permerror', 'temperror', 'policy'].includes(result)) return 'fail';
-  return 'neutral';
-}
-
-function Stat({ label, value }) {
-  return (
-    <div className="stat">
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
-  );
-}
-
 function MailWorkspace(props) {
   const title = props.view === VIEWS.ALL_SPAM ? 'Tous les Spam' : props.view === VIEWS.ALL_INBOX ? 'Tous les Inbox' : 'Compte sélectionné';
   return (
     <section className="mail-workspace">
       <div className="toolbar">
         <div>
-          <p className="eyebrow">Messages Gmail</p>
           <h1>{title}</h1>
         </div>
         <div className="toolbar-actions">
@@ -803,7 +484,7 @@ function MessageList({ loading, messages, selectedMessage, onSelect }) {
           <strong>{message.subject || '(Sans sujet)'}</strong>
           <p>{message.snippet}</p>
           <div className="message-origin">
-            {extractIpsFromMessage(message)[0] || 'IP n/a'} · {senderDomain(message) || 'domain n/a'}
+            {message.sourceIps?.[0] || 'IP n/a'} · {senderDomain(message) || 'domain n/a'}
           </div>
           <AuthResults auth={message.auth} />
           <div className="message-footer">
@@ -861,85 +542,6 @@ function Toast({ message, onClose }) {
   }, [onClose]);
 
   return <div className="toast">{message}</div>;
-}
-
-function formatDate(value) {
-  if (!value) return '';
-  return new Intl.DateTimeFormat('fr-FR', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(value));
-}
-
-function relativeTime(value) {
-  if (!value) return '';
-  const diffSeconds = Math.max(1, Math.floor((Date.now() - new Date(value).getTime()) / 1000));
-  if (diffSeconds < 60) return `${diffSeconds} seconds ago`;
-  const minutes = Math.floor(diffSeconds / 60);
-  if (minutes < 60) return `${minutes} minutes ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} hours ago`;
-  const days = Math.floor(hours / 24);
-  return `${days} days ago`;
-}
-
-function shortSender(sender) {
-  if (!sender) return 'Unknown Sender';
-  const clean = sender.replace(/<.*?>/g, '').replaceAll('"', '').trim();
-  return clean || sender;
-}
-
-function labelName(label) {
-  if (label === 'SPAM') return 'Spam';
-  if (label === 'INBOX') return 'Inbox';
-  if (label === 'PRIMARY') return 'Primary';
-  if (label === 'FORUMS') return 'Forums';
-  if (label === 'PROMOTIONS') return 'Promotions';
-  if (label === 'UPDATES') return 'Updates';
-  if (label === 'SOCIAL') return 'Social';
-  return label || 'Email';
-}
-
-function uniqueMessageFilter() {
-  const seen = new Set();
-  return (message) => {
-    const key = `${message.accountId}-${message.label}-${message.id}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  };
-}
-
-function messageMatchesFilters(message, filters) {
-  const sender = message.sender || '';
-  const subject = message.subject || '';
-  const snippet = message.snippet || '';
-  const domain = senderDomain(message);
-  const ips = extractIpsFromMessage(message).join(' ');
-  const haystack = `${sender} ${subject} ${snippet} ${domain} ${ips} ${message.accountEmail || ''}`.toLowerCase();
-  return matchesText(haystack, filters.text)
-    && matchesText(sender, filters.from)
-    && matchesText(subject, filters.subject)
-    && matchesText(ips, filters.ip)
-    && matchesText(domain, filters.domain);
-}
-
-function matchesText(value, query) {
-  return !query || String(value || '').toLowerCase().includes(query.trim().toLowerCase());
-}
-
-function extractIpsFromMessage(message) {
-  return message.sourceIps || [];
-}
-
-function senderDomain(messageOrSender) {
-  if (typeof messageOrSender === 'object' && messageOrSender?.senderDomain) {
-    return messageOrSender.senderDomain;
-  }
-  const sender = typeof messageOrSender === 'object' ? messageOrSender?.sender : messageOrSender;
-  if (!sender) return '';
-  const match = sender.match(/@([^>\s]+)/);
-  return match ? match[1].replace(/[>,;]$/, '').toLowerCase() : '';
 }
 
 createRoot(document.getElementById('root')).render(<App />);

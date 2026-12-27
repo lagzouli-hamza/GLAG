@@ -10,6 +10,7 @@ import com.glag.gmaildashboard.repository.GmailAccountRepository;
 import com.google.api.client.auth.oauth2.Credential;
 import com.google.api.client.googleapis.auth.oauth2.GoogleCredential;
 import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport;
+import com.google.api.client.googleapis.json.GoogleJsonResponseException;
 import com.google.api.client.json.jackson2.JacksonFactory;
 import com.google.api.services.gmail.Gmail;
 import com.google.api.services.gmail.model.ListMessagesResponse;
@@ -24,16 +25,30 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 @Service
 public class GmailApiService {
     private static final int DEFAULT_MAX_RESULTS = 30;
+    private static final int MAX_CACHED_MESSAGES = 3000;
+    private static final List<String> HEADERS =
+            List.of("From", "Subject", "Date", "Received", "Authentication-Results", "Received-SPF");
+    private static final Map<String, String> CATEGORIES = Map.of(
+            "CATEGORY_PERSONAL", "PRIMARY",
+            "CATEGORY_PROMOTIONS", "PROMOTIONS",
+            "CATEGORY_UPDATES", "UPDATES",
+            "CATEGORY_SOCIAL", "SOCIAL",
+            "CATEGORY_FORUMS", "FORUMS"
+    );
     private static final Pattern EMAIL_DOMAIN_PATTERN = Pattern.compile("@([^>\\s,;]+)");
 
     private final AppProperties properties;
@@ -42,6 +57,17 @@ public class GmailApiService {
     private final EncryptionService encryptionService;
     private final ImapMailService imapMailService;
     private final GoogleOAuthConfigService configService;
+
+    /** Keeps the access token between polls instead of asking Google for a new one each time. */
+    private final Map<Long, CachedClient> clients = new ConcurrentHashMap<>();
+    /** Headers never change once a message is received, so each message is downloaded only once. */
+    private final Map<String, Message> messageCache = Collections.synchronizedMap(
+            new LinkedHashMap<>(256, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Message> eldest) {
+                    return size() > MAX_CACHED_MESSAGES;
+                }
+            });
 
     public GmailApiService(
             AppProperties properties,
@@ -110,6 +136,103 @@ public class GmailApiService {
                 .toList();
     }
 
+    /**
+     * Latest messages of Inbox and Spam together, newest first. Not transactional on purpose:
+     * a poll must not hold a database connection while it waits for Google.
+     */
+    public List<GmailMessageDto> getRecentMessages(Long accountId, int maxResults) {
+        GmailAccount account = accountService.getActiveAccount(accountId);
+        int max = cappedMax(maxResults);
+        try {
+            List<GmailMessageDto> messages = new ArrayList<>();
+            if (imapMailService.isImapAccount(account)) {
+                messages.addAll(imapMailService.getMessages(account, "INBOX", null, max));
+                messages.addAll(imapMailService.getMessages(account, "SPAM", null, max));
+            } else {
+                Gmail gmail = cachedClient(account);
+                messages.addAll(recentMessages(gmail, account, "INBOX", max));
+                messages.addAll(recentMessages(gmail, account, "SPAM", max));
+            }
+            saveStatus(account, GmailAccountStatus.ACTIVE);
+            return messages.stream()
+                    .sorted(Comparator.comparing(GmailMessageDto::receivedAt, Comparator.nullsLast(Comparator.reverseOrder())))
+                    .limit(max)
+                    .toList();
+        } catch (Exception ex) {
+            clients.remove(accountId);
+            if (String.valueOf(ex.getMessage()).contains("invalid_grant")) {
+                saveStatus(account, GmailAccountStatus.OAUTH_ERROR);
+                throw new ApiException(HttpStatus.CONFLICT, "Connexion Google expirée. Reconnectez cette boîte.");
+            }
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "Unable to read Gmail messages for " + account.getEmail() + ": " + ex.getMessage());
+        }
+    }
+
+    private List<GmailMessageDto> recentMessages(Gmail gmail, GmailAccount account, String label, int max) throws Exception {
+        ListMessagesResponse response = gmail.users().messages()
+                .list("me")
+                .setLabelIds(List.of(label))
+                .setMaxResults((long) max)
+                .setIncludeSpamTrash("SPAM".equals(label))
+                .execute();
+        if (response.getMessages() == null) {
+            return List.of();
+        }
+
+        List<GmailMessageDto> messages = new ArrayList<>();
+        for (Message listed : response.getMessages()) {
+            String key = account.getId() + ":" + listed.getId();
+            Message message = messageCache.get(key);
+            if (message == null) {
+                try {
+                    message = gmail.users().messages()
+                            .get("me", listed.getId())
+                            .setFormat("metadata")
+                            .setMetadataHeaders(HEADERS)
+                            .execute();
+                } catch (GoogleJsonResponseException ex) {
+                    if (ex.getStatusCode() == 404) {
+                        continue; // Deleted between the two calls.
+                    }
+                    throw ex;
+                }
+                messageCache.put(key, message);
+            }
+            messages.add(toDto(account, "SPAM".equals(label) ? "SPAM" : inboxCategory(message), message));
+        }
+        return messages;
+    }
+
+    private String inboxCategory(Message message) {
+        if (message.getLabelIds() == null) {
+            return "INBOX";
+        }
+        return message.getLabelIds().stream()
+                .map(CATEGORIES::get)
+                .filter(category -> category != null)
+                .findFirst()
+                .orElse("INBOX");
+    }
+
+    private Gmail cachedClient(GmailAccount account) throws Exception {
+        CachedClient cached = clients.get(account.getId());
+        if (cached == null || !cached.encryptedToken().equals(account.getEncryptedRefreshToken())) {
+            cached = new CachedClient(account.getEncryptedRefreshToken(), gmailClient(account));
+            clients.put(account.getId(), cached);
+        }
+        return cached.gmail();
+    }
+
+    private void saveStatus(GmailAccount account, GmailAccountStatus status) {
+        if (account.getStatus() == status) {
+            return;
+        }
+        accountRepository.findById(account.getId()).ifPresent(current -> {
+            current.setStatus(status);
+            accountRepository.save(current);
+        });
+    }
+
     private List<GmailMessageDto> fetchMessages(GmailAccount account, String label, String query) {
         return fetchMessages(account, label, query, DEFAULT_MAX_RESULTS);
     }
@@ -138,7 +261,7 @@ public class GmailApiService {
                 Message fullMessage = gmail.users().messages()
                         .get("me", listedMessage.getId())
                         .setFormat("metadata")
-                        .setMetadataHeaders(List.of("From", "Subject", "Date", "Received", "Authentication-Results", "Received-SPF"))
+                        .setMetadataHeaders(HEADERS)
                         .execute();
                 messages.add(toDto(account, label, fullMessage));
             }
@@ -325,6 +448,9 @@ public class GmailApiService {
 
     private void markOAuthError(GmailAccount account) {
         account.setStatus(GmailAccountStatus.OAUTH_ERROR);
+    }
+
+    private record CachedClient(String encryptedToken, Gmail gmail) {
     }
 
     private record LabelQuery(String gmailLabel, String query) {
