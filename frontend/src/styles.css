@@ -105,7 +105,8 @@ select, .imap-modal input { height: 40px; padding: 0 10px; border: 1px solid var
 .box-scroll { display: flex; gap: 4px; margin-left: auto; }
 .box-error { margin: 0 12px 10px; color: var(--bad); }
 .box-empty { padding: 14px 0; color: var(--muted); }
-.box-track { display: flex; gap: 8px; padding: 0 12px 12px; overflow-x: auto; scrollbar-width: thin; }
+.box-track { display: flex; gap: 8px; padding: 0 12px 12px; overflow-x: auto; scrollbar-width: none; }
+.box-track::-webkit-scrollbar { display: none; }
 
 .mail-card {
   --card: hsl(var(--hue, 210) var(--tint-sat) var(--tint)); position: relative; display: flex; flex-direction: column; gap: 3px;
