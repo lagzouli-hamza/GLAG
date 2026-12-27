@@ -52,7 +52,10 @@ public class SecurityConfig {
         if (password.isBlank()) {
             http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
         } else {
-            http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
+            http.authorizeHttpRequests(auth -> auth
+                            // Google asks for a public home page and privacy policy.
+                            .requestMatchers("/about.html", "/privacy.html").permitAll()
+                            .anyRequest().authenticated())
                     .httpBasic(Customizer.withDefaults());
         }
         return http.build();
