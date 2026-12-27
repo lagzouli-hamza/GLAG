@@ -4,6 +4,7 @@ services:
     name: glag
     runtime: docker
     plan: free
+    region: virginia
     branch: online
     envVars:
       - key: TOKEN_ENCRYPTION_SECRET
