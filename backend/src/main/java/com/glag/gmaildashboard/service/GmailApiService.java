@@ -20,6 +20,7 @@ import com.google.api.services.gmail.model.MessagePartHeader;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.util.HtmlUtils;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -32,14 +33,20 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 @Service
 public class GmailApiService {
     private static final int DEFAULT_MAX_RESULTS = 30;
-    private static final int MAX_CACHED_MESSAGES = 3000;
+    private static final int MAX_CACHED_MESSAGES = 5000;
+    private static final int PARALLEL_DOWNLOADS = 6;
     private static final List<String> HEADERS =
             List.of("From", "Subject", "Date", "Received", "Authentication-Results", "Received-SPF");
     private static final Map<String, String> CATEGORIES = Map.of(
@@ -58,6 +65,11 @@ public class GmailApiService {
     private final ImapMailService imapMailService;
     private final GoogleOAuthConfigService configService;
 
+    private final ExecutorService downloadPool = Executors.newFixedThreadPool(16, task -> {
+        Thread thread = new Thread(task, "gmail-download");
+        thread.setDaemon(true);
+        return thread;
+    });
     /** Keeps the access token between polls instead of asking Google for a new one each time. */
     private final Map<Long, CachedClient> clients = new ConcurrentHashMap<>();
     /** Headers never change once a message is received, so each message is downloaded only once. */
@@ -179,28 +191,53 @@ public class GmailApiService {
             return List.of();
         }
 
-        List<GmailMessageDto> messages = new ArrayList<>();
-        for (Message listed : response.getMessages()) {
-            String key = account.getId() + ":" + listed.getId();
-            Message message = messageCache.get(key);
-            if (message == null) {
+        return loadMessages(gmail, account, response.getMessages(), true).stream()
+                .map(message -> toDto(account, "SPAM".equals(label) ? "SPAM" : inboxCategory(message), message))
+                .toList();
+    }
+
+    /** Downloads messages a few at a time: 50 one after the other would take several seconds. */
+    private List<Message> loadMessages(Gmail gmail, GmailAccount account, List<Message> listed, boolean useCache) throws Exception {
+        Map<String, Message> loaded = new ConcurrentHashMap<>();
+        List<Callable<Void>> downloads = new ArrayList<>();
+        for (Message item : listed) {
+            String key = account.getId() + ":" + item.getId();
+            Message cached = useCache ? messageCache.get(key) : null;
+            if (cached != null) {
+                loaded.put(item.getId(), cached);
+                continue;
+            }
+            downloads.add(() -> {
                 try {
-                    message = gmail.users().messages()
-                            .get("me", listed.getId())
+                    Message message = gmail.users().messages()
+                            .get("me", item.getId())
                             .setFormat("metadata")
                             .setMetadataHeaders(HEADERS)
                             .execute();
+                    messageCache.put(key, message);
+                    loaded.put(item.getId(), message);
                 } catch (GoogleJsonResponseException ex) {
-                    if (ex.getStatusCode() == 404) {
-                        continue; // Deleted between the two calls.
+                    if (ex.getStatusCode() != 404) { // 404: deleted since the list was read.
+                        throw ex;
                     }
-                    throw ex;
                 }
-                messageCache.put(key, message);
-            }
-            messages.add(toDto(account, "SPAM".equals(label) ? "SPAM" : inboxCategory(message), message));
+                return null;
+            });
         }
-        return messages;
+        for (int start = 0; start < downloads.size(); start += PARALLEL_DOWNLOADS) {
+            int end = Math.min(start + PARALLEL_DOWNLOADS, downloads.size());
+            for (Future<Void> download : downloadPool.invokeAll(downloads.subList(start, end))) {
+                try {
+                    download.get();
+                } catch (ExecutionException ex) {
+                    throw ex.getCause() instanceof Exception cause ? cause : ex;
+                }
+            }
+        }
+        return listed.stream()
+                .map(item -> loaded.get(item.getId()))
+                .filter(message -> message != null)
+                .toList();
     }
 
     private String inboxCategory(Message message) {
@@ -240,7 +277,7 @@ public class GmailApiService {
     private List<GmailMessageDto> fetchMessages(GmailAccount account, String label, String query, int maxResults) {
         try {
             LabelQuery labelQuery = labelQuery(label, query);
-            Gmail gmail = gmailClient(account);
+            Gmail gmail = cachedClient(account);
             Gmail.Users.Messages.List request = gmail.users().messages()
                     .list("me")
                     .setLabelIds(List.of(labelQuery.gmailLabel()))
@@ -256,18 +293,13 @@ public class GmailApiService {
                 return List.of();
             }
 
-            List<GmailMessageDto> messages = new ArrayList<>();
-            for (Message listedMessage : response.getMessages()) {
-                Message fullMessage = gmail.users().messages()
-                        .get("me", listedMessage.getId())
-                        .setFormat("metadata")
-                        .setMetadataHeaders(HEADERS)
-                        .execute();
-                messages.add(toDto(account, label, fullMessage));
-            }
+            List<GmailMessageDto> messages = loadMessages(gmail, account, response.getMessages(), false).stream()
+                    .map(message -> toDto(account, label, message))
+                    .toList();
             account.setStatus(GmailAccountStatus.ACTIVE);
             return messages;
         } catch (Exception ex) {
+            clients.remove(account.getId());
             markOAuthError(account);
             throw new ApiException(HttpStatus.BAD_GATEWAY, "Unable to read Gmail messages for " + account.getEmail() + ": " + ex.getMessage());
         }
@@ -308,7 +340,7 @@ public class GmailApiService {
                 domain,
                 ip == null ? List.of() : List.of(ip),
                 defaultString(header(message, "Subject"), "(No subject)"),
-                message.getSnippet(),
+                snippet(message),
                 receivedAt(message),
                 isRead(message),
                 EmailAuthParser.parse(authResults, domain)
@@ -326,7 +358,7 @@ public class GmailApiService {
                 header(message, "From"),
                 splitRecipients(header(message, "To")),
                 defaultString(header(message, "Subject"), "(No subject)"),
-                message.getSnippet(),
+                snippet(message),
                 receivedAt(message),
                 isRead(message),
                 findBody(payload, "text/plain").orElse(""),
@@ -393,6 +425,11 @@ public class GmailApiService {
             return null;
         }
         return Instant.ofEpochMilli(message.getInternalDate());
+    }
+
+    /** Gmail sends the preview with HTML entities such as &#39;. */
+    private String snippet(Message message) {
+        return message.getSnippet() == null ? "" : HtmlUtils.htmlUnescape(message.getSnippet());
     }
 
     private boolean isRead(Message message) {

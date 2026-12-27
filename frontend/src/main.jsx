@@ -10,7 +10,7 @@ import {
   getMessageDetail,
   redirectMailboxToken,
 } from './api';
-import { AuthResults, Monitor } from './Monitor';
+import { AuthResults, COUNTS, CountSelect, Monitor } from './Monitor';
 import { formatDate, senderDomain } from './format';
 import '@fontsource-variable/inter';
 import './styles.css';
@@ -22,6 +22,16 @@ const VIEWS = {
   ALL_SPAM: 'all-spam',
   ACCOUNT: 'account',
 };
+
+function initialCount() {
+  try {
+    const saved = Number(localStorage.getItem('glag-count'));
+    if (COUNTS.includes(saved)) return saved;
+  } catch {
+    // Fall back to the default.
+  }
+  return COUNTS[0];
+}
 
 function initialTheme() {
   try {
@@ -50,10 +60,20 @@ function App() {
   const [mailboxLink, setMailboxLink] = useState(null);
   const [addMailboxOpen, setAddMailboxOpen] = useState(false);
   const [theme, setTheme] = useState(initialTheme);
+  const [count, setCount] = useState(initialCount);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+
+  function changeCount(next) {
+    setCount(next);
+    try {
+      localStorage.setItem('glag-count', String(next));
+    } catch {
+      // The choice just won't be remembered.
+    }
+  }
 
   function toggleTheme() {
     const next = theme === 'dark' ? 'light' : 'dark';
@@ -92,7 +112,7 @@ function App() {
       return;
     }
     loadMessages();
-  }, [view, selectedAccountId, accountLabel, accountFilter]);
+  }, [view, selectedAccountId, accountLabel, accountFilter, count]);
 
   const activeAccounts = useMemo(() => accounts.filter((account) => account.active), [accounts]);
   const currentLabel = view === VIEWS.ALL_SPAM ? 'SPAM' : accountLabel;
@@ -121,7 +141,7 @@ function App() {
       } else if (view === VIEWS.ALL_SPAM) {
         data = await getAllMessages('SPAM', accountFilter, query);
       } else if (view === VIEWS.ACCOUNT && selectedAccountId !== 'all') {
-        data = await getAccountMessages(selectedAccountId, accountLabel, query);
+        data = await getAccountMessages(selectedAccountId, accountLabel, query, count);
       }
       setMessages(data);
     } catch (err) {
@@ -200,7 +220,7 @@ function App() {
         )}
 
         {view === VIEWS.DASHBOARD ? (
-          <Monitor accounts={activeAccounts} onConnect={handleConnectGmail} />
+          <Monitor accounts={activeAccounts} count={count} onCount={changeCount} onConnect={handleConnectGmail} />
         ) : view === VIEWS.MAILBOXES ? (
           <MailboxManager
             accounts={accounts}
@@ -218,6 +238,9 @@ function App() {
             messageDetail={messageDetail}
             detailLoading={detailLoading}
             accountLabel={accountLabel}
+            accountEmail={accounts.find((account) => String(account.id) === selectedAccountId)?.email}
+            count={count}
+            onCount={changeCount}
             accountFilter={accountFilter}
             query={query}
             onLabel={setAccountLabel}
@@ -414,7 +437,7 @@ function MailboxManager({ accounts, onConnect, onOpenAccount, onDeleteAccount })
 }
 
 function MailWorkspace(props) {
-  const title = props.view === VIEWS.ALL_SPAM ? 'Tous les Spam' : props.view === VIEWS.ALL_INBOX ? 'Tous les Inbox' : 'Compte sélectionné';
+  const title = props.view === VIEWS.ALL_SPAM ? 'Tous les Spam' : props.view === VIEWS.ALL_INBOX ? 'Tous les Inbox' : props.accountEmail || 'Boîte';
   return (
     <section className="mail-workspace">
       <div className="toolbar">
@@ -434,6 +457,7 @@ function MailWorkspace(props) {
               {props.accounts.map((account) => <option key={account.id} value={account.id}>{account.email}</option>)}
             </select>
           )}
+          {props.view === VIEWS.ACCOUNT && <CountSelect value={props.count} onChange={props.onCount} />}
           <div className="search-box">
             <Search size={16} />
             <input

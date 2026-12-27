@@ -3,7 +3,7 @@ import { Check, ChevronLeft, ChevronRight, Copy, Globe, Mail, MailPlus, Minus, S
 import { getRecentMessages } from './api';
 import { formatDate, senderAddress, senderDomain, senderName, timeAgo } from './format';
 
-const RECENT_COUNT = 15;
+export const COUNTS = [15, 30, 50];
 const POLL_MS = 10_000;
 const RETRY_MS = 60_000;
 const NEW_MS = 30_000;
@@ -25,7 +25,7 @@ const FILTERS = [
 ];
 
 /** Polls every mailbox on its own, so a slow or broken one never holds the others back. */
-function useLiveMailboxes(accounts) {
+function useLiveMailboxes(accounts, count) {
   const [boxes, setBoxes] = useState({});
   const ids = accounts.map((account) => account.id).join(',');
 
@@ -41,7 +41,7 @@ function useLiveMailboxes(accounts) {
       running.add(id);
       let delay = POLL_MS;
       try {
-        const messages = await getRecentMessages(id, RECENT_COUNT);
+        const messages = await getRecentMessages(id, count);
         if (!stopped) setBoxes((current) => ({ ...current, [id]: merge(current[id], messages) }));
       } catch (err) {
         delay = RETRY_MS;
@@ -63,30 +63,33 @@ function useLiveMailboxes(accounts) {
       timers.forEach(clearTimeout);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [ids]);
+  }, [ids, count]);
 
   return boxes;
 }
 
 function merge(previous, messages) {
   const now = Date.now();
+  const time = (message) => new Date(message.receivedAt || 0).getTime();
+  const newest = Math.max(0, ...(previous?.messages || []).map(time));
   const seenAt = {};
   messages.forEach((message) => {
-    // Everything in the first load is old news; later arrivals are highlighted for a moment.
-    seenAt[message.id] = previous?.seenAt ? previous.seenAt[message.id] ?? now : 0;
+    // Highlight real arrivals only, not the first load nor older emails that enter the list.
+    const arrived = previous?.seenAt && time(message) > newest;
+    seenAt[message.id] = previous?.seenAt?.[message.id] ?? (arrived ? now : 0);
   });
   return { messages, seenAt, error: '' };
 }
 
-export function Monitor({ accounts, onConnect }) {
-  const boxes = useLiveMailboxes(accounts);
+export function Monitor({ accounts, count, onCount, onConnect }) {
+  const boxes = useLiveMailboxes(accounts, count);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [now, setNow] = useState(Date.now());
   const [copied, setCopied] = useState('');
 
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 5000);
+    const id = setInterval(() => setNow(Date.now()), 10_000);
     return () => clearInterval(id);
   }, []);
 
@@ -130,6 +133,7 @@ export function Monitor({ accounts, onConnect }) {
               aria-label="Rechercher"
             />
           </label>
+          <CountSelect value={count} onChange={onCount} />
           <button type="button" className="secondary-button" onClick={copyIps}><Copy size={16} /> Copier les IP</button>
         </div>
       </header>
@@ -163,6 +167,14 @@ export function Monitor({ accounts, onConnect }) {
       ))}
       <div className="copy-toast" role="status">{copied && <span>{copied}</span>}</div>
     </section>
+  );
+}
+
+export function CountSelect({ value, onChange }) {
+  return (
+    <select value={value} onChange={(event) => onChange(Number(event.target.value))} aria-label="Nombre d'emails par boîte">
+      {COUNTS.map((count) => <option key={count} value={count}>{count} emails</option>)}
+    </select>
   );
 }
 

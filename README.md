@@ -84,7 +84,7 @@ mvn spring-boot:run
 
 Par defaut le backend ecoute seulement sur `127.0.0.1`: seul votre ordinateur peut lire les emails.
 
-Le dashboard affiche les 15 derniers emails recus par boite (Inbox + Spam) avec l'IP d'envoi, le domaine de l'expediteur et les resultats SPF, DKIM et DMARC calcules par Gmail.
+Le dashboard affiche les 15, 30 ou 50 derniers emails recus par boite (Inbox + Spam) avec l'IP d'envoi, le domaine de l'expediteur et les resultats SPF, DKIM et DMARC calcules par Gmail.
 
 Il se met a jour tout seul toutes les 10 secondes tant que la page est visible.
 
