@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Copy, Globe, Mail, MailPlus, Minus, Search, Server, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, Globe, Mail, MailPlus, Minus, OctagonAlert, Search, Server, X } from 'lucide-react';
 import { getRecentMessages } from './api';
 import { formatDate, senderAddress, senderDomain, senderName, timeAgo } from './format';
 
@@ -230,9 +230,9 @@ function MessageCard({ message, now, isNew, onCopy, onSearch }) {
   const spam = message.label === 'SPAM';
 
   return (
-    <div className={`mail-card ${spam ? 'spam' : ''} ${isNew ? 'is-new' : ''}`} style={ip ? { '--hue': hue(ip) } : undefined}>
+    <div className={`mail-card ${spam ? 'spam' : ''} ${isNew ? 'is-new' : ''}`}>
       <div className="mail-top">
-        <span className={`place ${message.label?.toLowerCase()}`}>{PLACES[message.label] || 'Inbox'}</span>
+        <span className={`place ${message.label?.toLowerCase()}`}>{spam && <OctagonAlert size={13} aria-hidden="true" />}{PLACES[message.label] || 'Inbox'}</span>
         {isNew && <span className="new-tag">Nouveau</span>}
         <time title={formatDate(message.receivedAt)}>{timeAgo(message.receivedAt, now)}</time>
       </div>
@@ -240,19 +240,20 @@ function MessageCard({ message, now, isNew, onCopy, onSearch }) {
       <span className="mail-from" title={senderAddress(message.sender)}>{senderAddress(message.sender)}</span>
       <b title={message.subject}>{message.subject || '(Sans sujet)'}</b>
       <AuthResults auth={message.auth} />
-      <Origin icon={Server} value={ip} empty="IP inconnue" onCopy={onCopy} onSearch={onSearch} />
+      <Origin icon={Server} value={ip} dot empty="IP inconnue" onCopy={onCopy} onSearch={onSearch} />
       <Origin icon={Globe} value={domain} empty="Domaine inconnu" onCopy={onCopy} onSearch={onSearch} />
     </div>
   );
 }
 
-function Origin({ icon: Icon, value, empty, onCopy, onSearch }) {
+function Origin({ icon: Icon, value, dot, empty, onCopy, onSearch }) {
   return (
     <div className="origin">
       <Icon size={13} />
       {value ? (
         <>
           <button type="button" className="origin-value" title={`Filtrer sur ${value}`} onClick={() => onSearch(value)}>{value}</button>
+          {dot && <i className="ip-dot" style={{ '--hue': hue(value) }} />}
           <button type="button" className="origin-copy" aria-label={`Copier ${value}`} onClick={() => onCopy(value, 'Copié')}><Copy size={13} /></button>
         </>
       ) : <span>{empty}</span>}
@@ -300,9 +301,10 @@ function matches(message, account, query, filter) {
   return text.includes(query.trim().toLowerCase());
 }
 
-/** Same text, same colour: emails sent from one IP are recognisable at a glance. */
+/** Same text, same colour, so one IP is easy to follow. Reds are left out: red means spam. */
 function hue(text) {
   let hash = 7;
   for (const char of text) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  return (hash * 137) % 360;
+  hash = Math.imul(hash ^ (hash >>> 15), 2654435761) >>> 0; // Spreads near-identical IPs apart.
+  return 45 + (hash % 270);
 }

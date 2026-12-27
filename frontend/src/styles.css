@@ -13,9 +13,11 @@
   --good-soft: #dff5e8;
   --bad: #b3261e;
   --bad-soft: #fde8e6;
-  --tint-sat: 60%;
-  --tint: 94%;
-  --tint-line: 80%;
+  --spam: #c4231a;
+  --spam-card: #ffd9d5;
+  --promo: #1c5fae;
+  --notif: #6a4bb0;
+  --social: #0a6f7c;
   font-family: "Inter Variable", system-ui, "Segoe UI", sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -36,9 +38,11 @@
   --good-soft: #143525;
   --bad: #ff9a90;
   --bad-soft: #46201d;
-  --tint-sat: 22%;
-  --tint: 16%;
-  --tint-line: 32%;
+  --spam: #d93025;
+  --spam-card: #571a16;
+  --promo: #2a6cb8;
+  --notif: #7758bd;
+  --social: #147683;
 }
 
 * { box-sizing: border-box; min-width: 0; }
@@ -101,7 +105,8 @@ select, .imap-modal input { height: 40px; padding: 0 10px; border: 1px solid var
 .avatar { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: hsl(var(--hue) 45% 38%); color: #fff; font-size: 13px; font-weight: 700; flex: none; }
 .chip { padding: 2px 8px; border-radius: 6px; background: var(--raised); color: var(--muted); font-size: 12px; font-weight: 600; }
 .chip.ok { background: var(--good-soft); color: var(--good); }
-.chip.spam, .chip.error { background: var(--bad-soft); color: var(--bad); }
+.chip.error { background: var(--bad-soft); color: var(--bad); }
+.chip.spam { background: var(--spam); color: #fff; }
 .box-scroll { display: flex; gap: 4px; margin-left: auto; }
 .box-error { margin: 0 12px 10px; color: var(--bad); }
 .box-empty { padding: 14px 0; color: var(--muted); }
@@ -109,18 +114,23 @@ select, .imap-modal input { height: 40px; padding: 0 10px; border: 1px solid var
 .box-track::-webkit-scrollbar { display: none; }
 
 .mail-card {
-  --card: hsl(var(--hue, 210) var(--tint-sat) var(--tint)); position: relative; display: flex; flex-direction: column; gap: 3px;
-  flex: 0 0 224px; padding: 10px; border: 1px solid hsl(var(--hue, 210) 35% var(--tint-line)); border-radius: 10px; background: var(--card);
+  position: relative; display: flex; flex-direction: column; gap: 3px; flex: 0 0 224px;
+  padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised);
 }
-.mail-card.spam { border-color: var(--bad); }
+/* Red is reserved for spam, so it stands out from every other card. */
+.mail-card.spam { border: 2px solid var(--spam); padding: 9px; background: var(--spam-card); }
+.mail-card.spam .mail-from, .mail-card.spam time, .mail-card.spam .origin, .mail-card.spam .origin-copy { color: var(--text); }
+.mail-card.spam .auth-check { background: var(--surface); }
 .mail-card.is-new { animation: arrive 0.45s ease-out; box-shadow: 0 0 0 2px var(--accent) inset; }
 @keyframes arrive { from { opacity: 0; transform: translateX(-24px); } }
 .mail-card.skeleton { height: 178px; border-color: var(--line); background: var(--raised); animation: pulse 1.6s infinite; }
 .mail-top { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
 .mail-top time { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
-.place { padding: 1px 8px; border-radius: 99px; background: var(--good); color: var(--surface); font-size: 12px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.place.spam { background: var(--bad); }
-.place.promotions, .place.updates, .place.social, .place.forums { background: var(--muted); }
+.place { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 99px; background: #17703f; color: #fff; font-size: 12px; font-weight: 650; white-space: nowrap; }
+.place.promotions { background: var(--promo); }
+.place.updates { background: var(--notif); }
+.place.social, .place.forums { background: var(--social); }
+.place.spam { background: var(--spam); font-weight: 750; }
 .new-tag { color: var(--accent); font-size: 12px; font-weight: 650; }
 .mail-card > strong, .mail-card > b, .mail-from { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mail-card > strong { font-size: 14px; }
@@ -137,6 +147,7 @@ select, .imap-modal input { height: 40px; padding: 0 10px; border: 1px solid var
 .origin button { border: 0; background: none; padding: 0; }
 .origin-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: 550; }
 .origin-value:hover { text-decoration: underline; }
+.ip-dot { width: 8px; height: 8px; border-radius: 50%; background: hsl(var(--hue) 65% 50%); flex: none; }
 .origin-copy { display: grid; place-items: center; width: 24px; height: 24px; margin-left: auto; flex: none; border-radius: 6px; color: var(--muted); }
 .origin-copy:hover { background: var(--surface); color: var(--text); }
 
