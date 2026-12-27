@@ -13,8 +13,9 @@
   --good-soft: #dff5e8;
   --bad: #b3261e;
   --bad-soft: #fde8e6;
-  --spam: #c4231a;
-  --spam-card: #ffd9d5;
+  --spam: #c94f47;
+  --spam-line: #eab3ae;
+  --spam-card: #fdeeec;
   --promo: #1c5fae;
   --notif: #6a4bb0;
   --social: #0a6f7c;
@@ -38,8 +39,9 @@
   --good-soft: #143525;
   --bad: #ff9a90;
   --bad-soft: #46201d;
-  --spam: #d93025;
-  --spam-card: #571a16;
+  --spam: #b9524b;
+  --spam-line: #82443f;
+  --spam-card: #35211f;
   --promo: #2a6cb8;
   --notif: #7758bd;
   --social: #147683;
@@ -118,7 +120,7 @@ select, .imap-modal input { height: 40px; padding: 0 10px; border: 1px solid var
   padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised);
 }
 /* Red is reserved for spam, so it stands out from every other card. */
-.mail-card.spam { border: 2px solid var(--spam); padding: 9px; background: var(--spam-card); }
+.mail-card.spam { border-color: var(--spam-line); background: var(--spam-card); }
 .mail-card.spam .mail-from, .mail-card.spam time, .mail-card.spam .origin, .mail-card.spam .origin-copy { color: var(--text); }
 .mail-card.spam .auth-check { background: var(--surface); }
 .mail-card.is-new { animation: arrive 0.45s ease-out; box-shadow: 0 0 0 2px var(--accent) inset; }
