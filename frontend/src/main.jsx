@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, AlertCircle, Mail, MailPlus, Moon, Radar, RefreshCw, Search, Sun, Trash2 } from 'lucide-react';
+import { Activity, AlertCircle, Copy, Mail, MailPlus, Moon, Radar, RefreshCw, Search, Sun, Trash2 } from 'lucide-react';
 import {
   createMailboxLink,
   deleteAccount,
@@ -227,6 +227,7 @@ function App() {
             onConnect={handleConnectGmail}
             onOpenAccount={openAccount}
             onDeleteAccount={handleDeleteAccount}
+            onNotify={setToast}
           />
         ) : (
           <MailWorkspace
@@ -363,18 +364,33 @@ function Sidebar({ accounts, view, theme, onView, onConnect, onTheme }) {
   );
 }
 
-function MailboxManager({ accounts, onConnect, onOpenAccount, onDeleteAccount }) {
+function MailboxManager({ accounts, onConnect, onOpenAccount, onDeleteAccount, onNotify }) {
   const activeCount = accounts.filter((account) => account.active).length;
+  const connected = accounts.filter((account) => account.active && account.status === 'ACTIVE');
+
+  async function copyMailboxes() {
+    try {
+      await navigator.clipboard.writeText(connected.map((account) => account.email).join(';'));
+      onNotify(`${connected.length} boîte${connected.length > 1 ? 's' : ''} copiée${connected.length > 1 ? 's' : ''}`);
+    } catch {
+      onNotify('Copie impossible');
+    }
+  }
 
   return (
     <section className="mailbox-manager">
       <div className="dashboard-header mailbox-header">
-        <div>
-                    <h1>Boîtes</h1>
+        <h1>Boîtes</h1>
+        <div className="toolbar-actions">
+          {connected.length > 0 && (
+            <button type="button" className="secondary-button" onClick={copyMailboxes}>
+              <Copy size={16} /> Copier les boîtes ({connected.length})
+            </button>
+          )}
+          <button className="primary-button" onClick={onConnect}>
+            <MailPlus size={18} /> Ajouter boîte Gmail
+          </button>
         </div>
-        <button className="primary-button" onClick={onConnect}>
-          <MailPlus size={18} /> Ajouter boîte Gmail
-        </button>
       </div>
 
       <div className="manager-summary">
