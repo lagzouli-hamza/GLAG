@@ -235,8 +235,9 @@ public class GmailApiService {
                             .setFormat("metadata")
                             .setMetadataHeaders(HEADERS)
                             .execute();
-                    messageCache.put(key, message);
-                    logDateGap(account, message);
+                    if (messageCache.put(key, message) == null) {
+                        logDateGap(account, message);
+                    }
                     loaded.put(item.getId(), message);
                 } catch (GoogleJsonResponseException ex) {
                     if (ex.getStatusCode() != 404) { // 404: deleted since the list was read.

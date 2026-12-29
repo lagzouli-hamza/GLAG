@@ -324,6 +324,14 @@ function MailboxRow({ rowRef, dragged, handle, account, box, messages, now, onCo
     track.current?.scrollBy({ left: direction * track.current.clientWidth * 0.8, behavior: 'smooth' });
   }
 
+  // Only what is on screen: a filter or a search also applies to the copy.
+  const subjects = messages.map((message) => (message.subject || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+
+  function copySubjects() {
+    const many = subjects.length > 1 ? 's' : '';
+    onCopy(subjects.join(';'), `${subjects.length} sujet${many} copié${many}`);
+  }
+
   return (
     <article className={`box-row ${dragged ? 'dragged' : ''}`} ref={rowRef}>
       <header>
@@ -338,6 +346,9 @@ function MailboxRow({ rowRef, dragged, handle, account, box, messages, now, onCo
         {loaded && <span className="chip">Inbox {all.length - spam}</span>}
         {spam > 0 && <span className="chip spam">Spam {spam}</span>}
         <div className="box-scroll">
+          <button type="button" className="secondary-button small" title="Copier les sujets affichés, séparés par ;" onClick={copySubjects} disabled={subjects.length === 0}>
+            <Copy size={14} /> Sujets
+          </button>
           <button type="button" className="icon-button" aria-label={`Reconnecter ${account.email}`} title="Reconnecter cette boîte" onClick={onReconnect} disabled={state === 'reconnecting'}>
             <RefreshCw size={16} className={state === 'reconnecting' ? 'spin' : ''} />
           </button>
