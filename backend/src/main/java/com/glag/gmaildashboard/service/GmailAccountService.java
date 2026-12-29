@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Comparator;
 import java.util.List;
 
 @Service
@@ -24,8 +25,18 @@ public class GmailAccountService {
     @Transactional(readOnly = true)
     public List<GmailAccountDto> getAccounts() {
         return accountRepository.findAll().stream()
+                .sorted(Comparator.comparing(GmailAccount::getSortOrder, Comparator.nullsLast(Comparator.<Integer>naturalOrder()))
+                        .thenComparing(GmailAccount::getId))
                 .map(this::toDto)
                 .toList();
+    }
+
+    @Transactional
+    public void saveOrder(List<Long> ids) {
+        for (GmailAccount account : accountRepository.findAll()) {
+            int place = ids.indexOf(account.getId());
+            account.setSortOrder(place < 0 ? null : place);
+        }
     }
 
     @Transactional(readOnly = true)

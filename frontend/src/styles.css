@@ -104,6 +104,14 @@ select, .imap-modal input { height: 40px; padding: 0 10px; border: 1px solid var
 
 .box-row { content-visibility: auto; contain-intrinsic-size: auto 264px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
 .box-row > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; }
+.grip { display: grid; place-items: center; width: 28px; height: 32px; margin-left: -4px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: grab; touch-action: none; flex: none; }
+.grip:hover { background: var(--raised); color: var(--text); }
+/* While dragging, rows shrink to their title so that every mailbox stays within reach. */
+.sorting { cursor: grabbing; user-select: none; }
+.sorting .grip { cursor: grabbing; }
+.sorting .box-row { content-visibility: visible; }
+.sorting .box-track, .sorting .box-error { display: none; }
+.box-row.dragged { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); }
 .avatar { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: hsl(var(--hue) 45% 38%); color: #fff; font-size: 13px; font-weight: 700; flex: none; }
 .chip { padding: 2px 8px; border-radius: 6px; background: var(--raised); color: var(--muted); font-size: 12px; font-weight: 600; }
 .chip.ok { background: var(--good-soft); color: var(--good); }

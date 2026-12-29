@@ -33,6 +33,10 @@ public class GmailAccount {
     @Column(nullable = false)
     private GmailAccountStatus status = GmailAccountStatus.ACTIVE;
 
+    /** Place in the dashboard, chosen by dragging. Null until the first time, and for new mailboxes. */
+    @Column(name = "sort_order")
+    private Integer sortOrder;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -101,6 +105,14 @@ public class GmailAccount {
 
     public void setStatus(GmailAccountStatus status) {
         this.status = status;
+    }
+
+    public Integer getSortOrder() {
+        return sortOrder;
+    }
+
+    public void setSortOrder(Integer sortOrder) {
+        this.sortOrder = sortOrder;
     }
 
     public Instant getCreatedAt() {

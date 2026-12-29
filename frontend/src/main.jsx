@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Activity, AlertCircle, Copy, Mail, MailPlus, Moon, Radar, RefreshCw, Search, Sun, Trash2 } from 'lucide-react';
 import {
   createMailboxLink,
+  saveAccountOrder,
   deleteAccount,
   getAccountMessages,
   getAccounts,
@@ -171,6 +172,19 @@ function App() {
     setToast('Compte désactivé.');
   }
 
+  async function handleReorder(ids) {
+    const previous = accounts;
+    const place = new Map(ids.map((id, index) => [id, index]));
+    const end = ids.length;
+    setAccounts([...accounts].sort((a, b) => (place.get(a.id) ?? end) - (place.get(b.id) ?? end)));
+    try {
+      await saveAccountOrder(ids);
+    } catch {
+      setAccounts(previous);
+      setToast("L'ordre n'a pas pu être enregistré.");
+    }
+  }
+
   async function handleConnectGmail() {
     setError('');
     setAddMailboxOpen(true);
@@ -220,7 +234,7 @@ function App() {
         )}
 
         {view === VIEWS.DASHBOARD ? (
-          <Monitor accounts={activeAccounts} count={count} onCount={changeCount} onConnect={handleConnectGmail} onReconnectGoogle={handleMailboxEmailSubmit} />
+          <Monitor accounts={activeAccounts} count={count} onCount={changeCount} onConnect={handleConnectGmail} onReconnectGoogle={handleMailboxEmailSubmit} onReorder={handleReorder} />
         ) : view === VIEWS.MAILBOXES ? (
           <MailboxManager
             accounts={accounts}

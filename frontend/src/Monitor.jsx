@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Copy, Globe, Mail, MailPlus, Minus, OctagonAlert, RefreshCw, Search, Server, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, Globe, GripVertical, Mail, MailPlus, Minus, OctagonAlert, RefreshCw, Search, Server, X } from 'lucide-react';
 import { getRecentMessages } from './api';
 import { formatDate, senderAddress, senderDomain, senderName, timeAgo } from './format';
 
@@ -7,6 +7,7 @@ export const COUNTS = [15, 30, 50];
 const POLL_MS = 10_000;
 const RETRY_MS = [3_000, 10_000, 30_000, 60_000];
 const EXPIRED = 409;
+const EDGE = 90;
 const NEW_MS = 30_000;
 
 const PLACES = {
@@ -29,7 +30,8 @@ const FILTERS = [
 function useLiveMailboxes(accounts, count) {
   const [boxes, setBoxes] = useState({});
   const reconnect = useRef(() => {});
-  const ids = accounts.map((account) => account.id).join(',');
+  // Sorted, so that moving a mailbox does not restart the polling.
+  const ids = accounts.map((account) => account.id).sort((a, b) => a - b).join(',');
 
   useEffect(() => {
     let stopped = false;
@@ -96,6 +98,89 @@ function useLiveMailboxes(accounts, count) {
   return [boxes, (id) => reconnect.current(id)];
 }
 
+/** Drag by the handle (mouse or finger), or use the up and down arrow keys on it. */
+function useRowSort(accounts, onReorder) {
+  const [drag, setDrag] = useState(null); // { id, order } while a row is held.
+  const rows = useRef(new Map());
+  const stop = useRef(() => {});
+  useEffect(() => () => stop.current(), []);
+
+  const byId = new Map(accounts.map((account) => [account.id, account]));
+  const ordered = drag ? drag.order.map((id) => byId.get(id)).filter(Boolean) : accounts;
+
+  function start(event, id) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const original = accounts.map((account) => account.id);
+    let order = original;
+    let y = event.clientY;
+    let frame;
+
+    function place() {
+      const others = order.filter((each) => each !== id);
+      const index = others.filter((each) => {
+        const box = rows.current.get(each)?.getBoundingClientRect();
+        return box && box.top + box.height / 2 < y;
+      }).length;
+      const next = [...others.slice(0, index), id, ...others.slice(index)];
+      if (next.join() !== order.join()) {
+        order = next;
+        setDrag({ id, order });
+      }
+    }
+    function tick() {
+      // Near the edges of the window, scroll so that a far away place can be reached.
+      if (y < EDGE) window.scrollBy(0, -14);
+      else if (y > window.innerHeight - EDGE) window.scrollBy(0, 14);
+      place();
+      frame = requestAnimationFrame(tick);
+    }
+    const move = (e) => { y = e.clientY; };
+    const finish = (save) => {
+      stop.current();
+      setDrag(null);
+      if (save && order.join() !== original.join()) onReorder(order);
+    };
+    const drop = () => finish(true);
+    const cancel = () => finish(false);
+    const key = (e) => { if (e.key === 'Escape') cancel(); };
+
+    stop.current();
+    stop.current = () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', drop);
+      window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('keydown', key);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', drop);
+    window.addEventListener('pointercancel', cancel);
+    window.addEventListener('keydown', key);
+    setDrag({ id, order });
+    frame = requestAnimationFrame(tick);
+  }
+
+  function step(event, id) {
+    const change = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+    if (!change) return;
+    event.preventDefault();
+    const order = accounts.map((account) => account.id);
+    const from = order.indexOf(id);
+    const to = from + change;
+    if (to < 0 || to >= order.length) return;
+    [order[from], order[to]] = [order[to], order[from]];
+    onReorder(order);
+  }
+
+  return {
+    ordered,
+    draggedId: drag?.id,
+    handle: (id) => ({ onPointerDown: (event) => start(event, id), onKeyDown: (event) => step(event, id) }),
+    row: (id) => (node) => (node ? rows.current.set(id, node) : rows.current.delete(id)),
+  };
+}
+
 function merge(previous, messages) {
   const now = Date.now();
   const time = (message) => new Date(message.receivedAt || 0).getTime();
@@ -109,7 +194,8 @@ function merge(previous, messages) {
   return { messages, seenAt, error: '' };
 }
 
-export function Monitor({ accounts, count, onCount, onConnect, onReconnectGoogle }) {
+export function Monitor({ accounts, count, onCount, onConnect, onReconnectGoogle, onReorder }) {
+  const sort = useRowSort(accounts, onReorder);
   const [boxes, reconnect] = useLiveMailboxes(accounts, count);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
@@ -149,7 +235,7 @@ export function Monitor({ accounts, count, onCount, onConnect, onReconnectGoogle
   }
 
   return (
-    <section className="monitor">
+    <section className={`monitor ${sort.draggedId ? 'sorting' : ''}`}>
       <header className="page-header">
         <h1>Monitoring</h1>
         <span className="live"><i /> En direct</span>
@@ -189,9 +275,12 @@ export function Monitor({ accounts, count, onCount, onConnect, onReconnectGoogle
           <button className="primary-button" onClick={onConnect}><MailPlus size={18} /> Ajouter une boîte</button>
         </div>
       )}
-      {accounts.map((account) => (
+      {sort.ordered.map((account) => (
         <MailboxRow
           key={account.id}
+          rowRef={sort.row(account.id)}
+          dragged={sort.draggedId === account.id}
+          handle={accounts.length > 1 ? sort.handle(account.id) : null}
           account={account}
           box={boxes[account.id]}
           messages={visible(account)}
@@ -223,7 +312,7 @@ const STATES = {
   expired: ['error', 'Déconnectée'],
 };
 
-function MailboxRow({ account, box, messages, now, onCopy, onSearch, onReconnect, onReconnectGoogle }) {
+function MailboxRow({ rowRef, dragged, handle, account, box, messages, now, onCopy, onSearch, onReconnect, onReconnectGoogle }) {
   const track = useRef(null);
   const all = box?.messages || [];
   const spam = all.filter((message) => message.label === 'SPAM').length;
@@ -236,8 +325,13 @@ function MailboxRow({ account, box, messages, now, onCopy, onSearch, onReconnect
   }
 
   return (
-    <article className="box-row">
+    <article className={`box-row ${dragged ? 'dragged' : ''}`} ref={rowRef}>
       <header>
+        {handle && (
+          <button type="button" className="grip" aria-label={`Déplacer ${account.email}`} title="Glisser pour déplacer" {...handle}>
+            <GripVertical size={18} />
+          </button>
+        )}
         <span className="avatar" style={{ '--hue': hue(account.email) }}>{account.email[0].toUpperCase()}</span>
         <strong>{account.email}</strong>
         <span className={`chip ${tone}`}>{label}</span>

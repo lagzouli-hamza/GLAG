@@ -47,6 +47,10 @@ export function getAccounts() {
   return request('/api/accounts');
 }
 
+export function saveAccountOrder(ids) {
+  return request('/api/accounts/order', { method: 'POST', body: JSON.stringify(ids) });
+}
+
 export function deleteAccount(id) {
   return request(`/api/accounts/${id}`, { method: 'DELETE' });
 }
