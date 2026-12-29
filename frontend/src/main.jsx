@@ -183,7 +183,7 @@ function App() {
       setAddMailboxOpen(false);
       setMailboxLink(link);
     } catch (err) {
-      setError('OAuth Google mazal ma mconfigurach f backend. Khass GOOGLE_CLIENT_ID w GOOGLE_CLIENT_SECRET f environment dyal backend.');
+      setError(`Impossible de créer le lien Google : ${err.message}`);
     }
   }
 
@@ -220,7 +220,7 @@ function App() {
         )}
 
         {view === VIEWS.DASHBOARD ? (
-          <Monitor accounts={activeAccounts} count={count} onCount={changeCount} onConnect={handleConnectGmail} />
+          <Monitor accounts={activeAccounts} count={count} onCount={changeCount} onConnect={handleConnectGmail} onReconnectGoogle={handleMailboxEmailSubmit} />
         ) : view === VIEWS.MAILBOXES ? (
           <MailboxManager
             accounts={accounts}
@@ -228,6 +228,7 @@ function App() {
             onOpenAccount={openAccount}
             onDeleteAccount={handleDeleteAccount}
             onNotify={setToast}
+            onReconnectGoogle={handleMailboxEmailSubmit}
           />
         ) : (
           <MailWorkspace
@@ -364,7 +365,7 @@ function Sidebar({ accounts, view, theme, onView, onConnect, onTheme }) {
   );
 }
 
-function MailboxManager({ accounts, onConnect, onOpenAccount, onDeleteAccount, onNotify }) {
+function MailboxManager({ accounts, onConnect, onOpenAccount, onDeleteAccount, onNotify, onReconnectGoogle }) {
   const activeCount = accounts.filter((account) => account.active).length;
   const connected = accounts.filter((account) => account.active && account.status === 'ACTIVE');
 
@@ -437,6 +438,11 @@ function MailboxManager({ accounts, onConnect, onOpenAccount, onDeleteAccount, o
                 <strong>{account.active ? 'Active' : 'Inactive'}</strong>
               </div>
               <div className="manager-actions">
+                {account.status === 'OAUTH_ERROR' && (
+                  <button type="button" className="primary-button" onClick={() => onReconnectGoogle(account.email)}>
+                    <RefreshCw size={16} /> Reconnecter
+                  </button>
+                )}
                 <button type="button" className="secondary-button" onClick={() => onOpenAccount(account.id)}>
                   Ouvrir
                 </button>

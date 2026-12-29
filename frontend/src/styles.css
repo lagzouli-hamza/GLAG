@@ -85,7 +85,7 @@ h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
 .secondary-button:hover, .icon-button:hover { background: var(--raised); }
 .danger-button:hover { background: var(--bad-soft); }
 .primary-button:hover { filter: brightness(1.08); }
-.primary-button:disabled { opacity: 0.6; }
+.primary-button:disabled, .secondary-button:disabled, .icon-button:disabled { opacity: 0.6; cursor: default; }
 .icon-button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted); }
 .search-box { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted); }
 .search-box input { width: 250px; border: 0; outline: 0; background: none; color: var(--text); }
@@ -110,7 +110,9 @@ select, .imap-modal input { height: 40px; padding: 0 10px; border: 1px solid var
 .chip.error { background: var(--bad-soft); color: var(--bad); }
 .chip.spam { background: var(--spam); color: #fff; }
 .box-scroll { display: flex; gap: 4px; margin-left: auto; }
-.box-error { margin: 0 12px 10px; color: var(--bad); }
+.box-error { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 12px 12px; color: var(--bad); }
+.spin { animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .box-empty { padding: 14px 0; color: var(--muted); }
 .box-track { display: flex; gap: 8px; padding: 0 12px 12px; overflow-x: auto; scrollbar-width: none; }
 .box-track::-webkit-scrollbar { display: none; }

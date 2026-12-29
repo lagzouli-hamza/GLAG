@@ -152,7 +152,10 @@ public class GmailApiService {
      * Latest messages of Inbox and Spam together, newest first. Not transactional on purpose:
      * a poll must not hold a database connection while it waits for Google.
      */
-    public List<GmailMessageDto> getRecentMessages(Long accountId, int maxResults) {
+    public List<GmailMessageDto> getRecentMessages(Long accountId, int maxResults, boolean reconnect) {
+        if (reconnect) {
+            clients.remove(accountId); // Ask Google for a new access token.
+        }
         GmailAccount account = accountService.getActiveAccount(accountId);
         int max = cappedMax(maxResults);
         try {

@@ -34,9 +34,10 @@ public class GmailController {
     @GetMapping("/{accountId}/recent")
     public List<GmailMessageDto> recent(
             @PathVariable Long accountId,
-            @RequestParam(defaultValue = "15") int max
+            @RequestParam(defaultValue = "15") int max,
+            @RequestParam(defaultValue = "false") boolean reconnect
     ) {
-        return gmailApiService.getRecentMessages(accountId, max);
+        return gmailApiService.getRecentMessages(accountId, max, reconnect);
     }
 
     @GetMapping("/{accountId}/messages/{messageId}")

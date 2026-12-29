@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Copy, Globe, Mail, MailPlus, Minus, OctagonAlert, Search, Server, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, Globe, Mail, MailPlus, Minus, OctagonAlert, RefreshCw, Search, Server, X } from 'lucide-react';
 import { getRecentMessages } from './api';
 import { formatDate, senderAddress, senderDomain, senderName, timeAgo } from './format';
 
 export const COUNTS = [15, 30, 50];
 const POLL_MS = 10_000;
-const RETRY_MS = 60_000;
+const RETRY_MS = [3_000, 10_000, 30_000, 60_000];
+const EXPIRED = 409;
 const NEW_MS = 30_000;
 
 const PLACES = {
@@ -27,45 +28,72 @@ const FILTERS = [
 /** Polls every mailbox on its own, so a slow or broken one never holds the others back. */
 function useLiveMailboxes(accounts, count) {
   const [boxes, setBoxes] = useState({});
+  const reconnect = useRef(() => {});
   const ids = accounts.map((account) => account.id).join(',');
 
   useEffect(() => {
     let stopped = false;
     const timers = new Map();
-    const running = new Set();
+    const running = new Map();
+    const failures = new Map();
 
-    async function poll(id) {
-      if (stopped || running.has(id)) return;
+    const update = (id, change) => setBoxes((current) => {
+      const box = current[id] || { messages: [], seenAt: null };
+      return { ...current, [id]: { ...box, ...change(box) } };
+    });
+
+    async function poll(id, force = false) {
+      if (stopped || (running.has(id) && !force)) return;
       clearTimeout(timers.get(id));
       if (document.hidden) return; // Resumed by onVisible.
-      running.add(id);
+      running.get(id)?.abort();
+      const controller = new AbortController();
+      running.set(id, controller);
+      const replaced = () => stopped || running.get(id) !== controller;
+      if (force) update(id, () => ({ state: 'reconnecting', error: '' }));
+
       let delay = POLL_MS;
       try {
-        const messages = await getRecentMessages(id, count);
-        if (!stopped) setBoxes((current) => ({ ...current, [id]: merge(current[id], messages) }));
+        const messages = await getRecentMessages(id, count, { reconnect: force, signal: controller.signal });
+        if (replaced()) return;
+        failures.delete(id);
+        update(id, (box) => ({ ...merge(box, messages), state: 'ok' }));
       } catch (err) {
-        delay = RETRY_MS;
-        const error = err.name === 'AbortError' ? 'Gmail ne répond pas. Nouvel essai dans une minute.' : err.message;
-        if (!stopped) setBoxes((current) => ({ ...current, [id]: { messages: [], ...current[id], error } }));
+        if (replaced()) return;
+        const expired = err.status === EXPIRED;
+        const failed = (failures.get(id) || 0) + 1;
+        failures.set(id, failed);
+        delay = expired ? RETRY_MS.at(-1) : RETRY_MS[Math.min(failed, RETRY_MS.length) - 1];
+        // The first failures are usually the server waking up: keep trying before calling it an error.
+        const state = expired ? 'expired' : failed < 3 ? 'reconnecting' : 'error';
+        const error = expired
+          ? 'Google a coupé la connexion de cette boîte.'
+          : failed < 3 ? '' : 'Cette boîte ne répond pas. Nouvel essai automatique.';
+        update(id, () => ({ state, error }));
       }
       running.delete(id);
-      if (!stopped) timers.set(id, setTimeout(() => poll(id), delay));
+      timers.set(id, setTimeout(() => poll(id), delay));
     }
 
     const all = ids ? ids.split(',') : [];
     const onVisible = () => {
-      if (!document.hidden) all.forEach(poll);
+      if (!document.hidden) all.forEach((id) => poll(id));
     };
-    all.forEach(poll);
+    reconnect.current = (id) => (id ? [String(id)] : all).forEach((each) => {
+      failures.delete(each);
+      poll(each, true);
+    });
+    all.forEach((id) => poll(id));
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       stopped = true;
       timers.forEach(clearTimeout);
+      running.forEach((controller) => controller.abort());
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [ids, count]);
 
-  return boxes;
+  return [boxes, (id) => reconnect.current(id)];
 }
 
 function merge(previous, messages) {
@@ -81,8 +109,8 @@ function merge(previous, messages) {
   return { messages, seenAt, error: '' };
 }
 
-export function Monitor({ accounts, count, onCount, onConnect }) {
-  const boxes = useLiveMailboxes(accounts, count);
+export function Monitor({ accounts, count, onCount, onConnect, onReconnectGoogle }) {
+  const [boxes, reconnect] = useLiveMailboxes(accounts, count);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [now, setNow] = useState(Date.now());
@@ -107,6 +135,8 @@ export function Monitor({ accounts, count, onCount, onConnect }) {
       setCopied('Copie impossible');
     }
   }
+
+  const reconnecting = accounts.length > 0 && accounts.every((account) => boxes[account.id]?.state === 'reconnecting');
 
   function visible(account) {
     return (boxes[account.id]?.messages || []).filter((message) => matches(message, account, query, filter));
@@ -135,6 +165,11 @@ export function Monitor({ accounts, count, onCount, onConnect }) {
           </label>
           <CountSelect value={count} onChange={onCount} />
           <button type="button" className="secondary-button" onClick={copyIps}><Copy size={16} /> Copier les IP</button>
+          {accounts.length > 0 && (
+            <button type="button" className="secondary-button" onClick={() => reconnect()} disabled={reconnecting}>
+              <RefreshCw size={16} className={reconnecting ? 'spin' : ''} /> Reconnecter tout
+            </button>
+          )}
         </div>
       </header>
 
@@ -163,6 +198,8 @@ export function Monitor({ accounts, count, onCount, onConnect }) {
           now={now}
           onCopy={copy}
           onSearch={setQuery}
+          onReconnect={() => reconnect(account.id)}
+          onReconnectGoogle={() => onReconnectGoogle(account.email)}
         />
       ))}
       <div className="copy-toast" role="status">{copied && <span>{copied}</span>}</div>
@@ -178,11 +215,21 @@ export function CountSelect({ value, onChange }) {
   );
 }
 
-function MailboxRow({ account, box, messages, now, onCopy, onSearch }) {
+const STATES = {
+  loading: ['', 'Chargement'],
+  reconnecting: ['', 'Reconnexion...'],
+  ok: ['ok', 'Connectée'],
+  error: ['error', 'Erreur'],
+  expired: ['error', 'Déconnectée'],
+};
+
+function MailboxRow({ account, box, messages, now, onCopy, onSearch, onReconnect, onReconnectGoogle }) {
   const track = useRef(null);
   const all = box?.messages || [];
   const spam = all.filter((message) => message.label === 'SPAM').length;
-  const status = box?.error ? 'error' : box ? 'ok' : 'loading';
+  const state = box?.state || 'loading';
+  const [tone, label] = STATES[state];
+  const loaded = Boolean(box?.seenAt);
 
   function scroll(direction) {
     track.current?.scrollBy({ left: direction * track.current.clientWidth * 0.8, behavior: 'smooth' });
@@ -193,20 +240,26 @@ function MailboxRow({ account, box, messages, now, onCopy, onSearch }) {
       <header>
         <span className="avatar" style={{ '--hue': hue(account.email) }}>{account.email[0].toUpperCase()}</span>
         <strong>{account.email}</strong>
-        <span className={`chip ${status}`}>
-          {status === 'error' ? 'Erreur' : status === 'ok' ? 'Connectée' : 'Chargement'}
-        </span>
-        {box && <span className="chip">Inbox {all.length - spam}</span>}
+        <span className={`chip ${tone}`}>{label}</span>
+        {loaded && <span className="chip">Inbox {all.length - spam}</span>}
         {spam > 0 && <span className="chip spam">Spam {spam}</span>}
         <div className="box-scroll">
+          <button type="button" className="icon-button" aria-label={`Reconnecter ${account.email}`} title="Reconnecter cette boîte" onClick={onReconnect} disabled={state === 'reconnecting'}>
+            <RefreshCw size={16} className={state === 'reconnecting' ? 'spin' : ''} />
+          </button>
           <button type="button" className="icon-button" aria-label="Emails plus récents" onClick={() => scroll(-1)}><ChevronLeft size={16} /></button>
           <button type="button" className="icon-button" aria-label="Emails plus anciens" onClick={() => scroll(1)}><ChevronRight size={16} /></button>
         </div>
       </header>
-      {box?.error && <p className="box-error">{box.error}</p>}
+      {box?.error && (
+        <div className="box-error">
+          <span>{box.error}</span>
+          {state === 'expired' && <button type="button" className="primary-button" onClick={onReconnectGoogle}>Reconnecter avec Google</button>}
+        </div>
+      )}
       <div className="box-track" ref={track}>
-        {!box && Array.from({ length: 6 }, (_, i) => <div className="mail-card skeleton" key={i} />)}
-        {box && !box.error && messages.length === 0 && (
+        {!loaded && !box?.error && Array.from({ length: 6 }, (_, i) => <div className="mail-card skeleton" key={i} />)}
+        {loaded && messages.length === 0 && (
           <p className="box-empty">{all.length === 0 ? 'Aucun email reçu.' : 'Aucun email pour ce filtre.'}</p>
         )}
         {messages.map((message) => (

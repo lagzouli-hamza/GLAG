@@ -1,13 +1,18 @@
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080';
 
+// The server sleeps when nobody uses it, and can take almost a minute to wake up.
+const TIMEOUT_MS = 75_000;
+
 async function request(path, options = {}) {
+  const { signal, ...fetchOptions } = options;
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), options.timeoutMs || 20000);
+  const timeoutId = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  signal?.addEventListener('abort', () => controller.abort());
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    ...fetchOptions,
+    headers: { 'Content-Type': 'application/json' },
     signal: controller.signal,
-    ...options,
   }).finally(() => clearTimeout(timeoutId));
 
   if (!response.ok) {
@@ -18,7 +23,7 @@ async function request(path, options = {}) {
     } catch {
       // Keep the HTTP fallback message.
     }
-    throw new Error(message);
+    throw Object.assign(new Error(message), { status: response.status });
   }
 
   if (response.status === 204) {
@@ -53,8 +58,8 @@ export function getAccountMessages(accountId, label, query, max) {
   return request(`/api/gmail/${accountId}/messages?${params.toString()}`);
 }
 
-export function getRecentMessages(accountId, max) {
-  return request(`/api/gmail/${accountId}/recent?max=${max}`);
+export function getRecentMessages(accountId, max, { reconnect = false, signal } = {}) {
+  return request(`/api/gmail/${accountId}/recent?max=${max}${reconnect ? '&reconnect=true' : ''}`, { signal });
 }
 
 export function getAllMessages(label, accountId, query) {
