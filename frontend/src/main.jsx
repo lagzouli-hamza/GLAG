@@ -60,6 +60,7 @@ function App() {
   const [toast, setToast] = useState('');
   const [mailboxLink, setMailboxLink] = useState(null);
   const [addMailboxOpen, setAddMailboxOpen] = useState(false);
+  const [accountToDelete, setAccountToDelete] = useState(null);
   const [theme, setTheme] = useState(initialTheme);
   const [count, setCount] = useState(initialCount);
 
@@ -166,10 +167,11 @@ function App() {
     }
   }
 
-  async function handleDeleteAccount(id) {
-    await deleteAccount(id);
+  async function handleDeleteAccount(account) {
+    await deleteAccount(account.id);
+    setAccountToDelete(null);
+    setToast(`${account.email} supprimée`);
     await loadAccounts();
-    setToast('Compte désactivé.');
   }
 
   async function handleReorder(ids) {
@@ -226,6 +228,13 @@ function App() {
             onClose={() => setMailboxLink(null)}
           />
         )}
+        {accountToDelete && (
+          <DeleteMailboxModal
+            account={accountToDelete}
+            onClose={() => setAccountToDelete(null)}
+            onConfirm={handleDeleteAccount}
+          />
+        )}
         {addMailboxOpen && (
           <AddMailboxModal
             onClose={() => setAddMailboxOpen(false)}
@@ -240,7 +249,7 @@ function App() {
             accounts={accounts}
             onConnect={handleConnectGmail}
             onOpenAccount={openAccount}
-            onDeleteAccount={handleDeleteAccount}
+            onDeleteAccount={setAccountToDelete}
             onNotify={setToast}
             onReconnectGoogle={handleMailboxEmailSubmit}
           />
@@ -311,6 +320,49 @@ function AddMailboxModal({ onClose, onSubmit }) {
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+function DeleteMailboxModal({ account, onClose, onConfirm }) {
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  async function confirm() {
+    setDeleting(true);
+    setError('');
+    try {
+      await onConfirm(account);
+    } catch (err) {
+      setError(`La boîte n'a pas été supprimée : ${err.message}`);
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop">
+      <div className="imap-modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-title" aria-describedby="delete-text">
+        <h2 id="delete-title">Supprimer cette boîte ?</h2>
+        <strong className="delete-email">{account.email}</strong>
+        <p id="delete-text">
+          Elle disparaîtra de GLAG et il faudra la reconnecter avec Google pour la revoir. Les emails restent dans Gmail.
+        </p>
+        {error && <p className="delete-error" role="alert">{error}</p>}
+        <div className="modal-actions">
+          <button type="button" className="secondary-button" onClick={onClose} autoFocus>Annuler</button>
+          <button type="button" className="danger-button solid" onClick={confirm} disabled={deleting}>
+            <Trash2 size={16} /> {deleting ? 'Suppression...' : 'Supprimer'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -460,7 +512,7 @@ function MailboxManager({ accounts, onConnect, onOpenAccount, onDeleteAccount, o
                 <button type="button" className="secondary-button" onClick={() => onOpenAccount(account.id)}>
                   Ouvrir
                 </button>
-                <button type="button" className="danger-button" onClick={() => onDeleteAccount(account.id)}>
+                <button type="button" className="danger-button" onClick={() => onDeleteAccount(account)}>
                   <Trash2 size={16} /> Supprimer
                 </button>
               </div>

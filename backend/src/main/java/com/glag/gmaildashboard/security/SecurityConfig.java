@@ -12,6 +12,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 
 import java.util.List;
 
@@ -56,7 +57,8 @@ public class SecurityConfig {
                             // Google asks for a public home page and privacy policy.
                             .requestMatchers("/about.html", "/privacy.html").permitAll()
                             .anyRequest().authenticated())
-                    .httpBasic(Customizer.withDefaults());
+                    .httpBasic(Customizer.withDefaults())
+                    .addFilterBefore(new LoginThrottleFilter(), BasicAuthenticationFilter.class);
         }
         return http.build();
     }
