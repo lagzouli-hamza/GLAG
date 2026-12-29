@@ -13,26 +13,35 @@ import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport;
 import com.google.api.client.googleapis.json.GoogleJsonResponseException;
 import com.google.api.client.json.jackson2.JacksonFactory;
 import com.google.api.services.gmail.Gmail;
+import com.google.api.services.gmail.model.History;
+import com.google.api.services.gmail.model.HistoryMessageAdded;
+import com.google.api.services.gmail.model.ListHistoryResponse;
 import com.google.api.services.gmail.model.ListMessagesResponse;
 import com.google.api.services.gmail.model.Message;
 import com.google.api.services.gmail.model.MessagePart;
 import com.google.api.services.gmail.model.MessagePartHeader;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.util.HtmlUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.math.BigInteger;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
@@ -44,9 +53,13 @@ import java.util.regex.Pattern;
 
 @Service
 public class GmailApiService {
+    private static final Logger log = LoggerFactory.getLogger(GmailApiService.class);
     private static final int DEFAULT_MAX_RESULTS = 30;
     private static final int MAX_CACHED_MESSAGES = 5000;
     private static final int PARALLEL_DOWNLOADS = 6;
+    private static final int MAX_HISTORY_PAGES = 4;
+    private static final Comparator<GmailMessageDto> BY_ARRIVAL =
+            Comparator.comparing(GmailMessageDto::receivedAt, Comparator.nullsLast(Comparator.reverseOrder()));
     private static final List<String> HEADERS =
             List.of("From", "Subject", "Date", "Received", "Authentication-Results", "Received-SPF");
     private static final Map<String, String> CATEGORIES = Map.of(
@@ -72,6 +85,8 @@ public class GmailApiService {
     });
     /** Keeps the access token between polls instead of asking Google for a new one each time. */
     private final Map<Long, CachedClient> clients = new ConcurrentHashMap<>();
+    /** Where to read history from when every listed message is too old for it. */
+    private final Map<Long, BigInteger> firstHistoryIds = new ConcurrentHashMap<>();
     /** Headers never change once a message is received, so each message is downloaded only once. */
     private final Map<String, Message> messageCache = Collections.synchronizedMap(
             new LinkedHashMap<>(256, 0.75f, true) {
@@ -165,8 +180,11 @@ public class GmailApiService {
                 messages.addAll(imapMailService.getMessages(account, "SPAM", null, max));
             } else {
                 Gmail gmail = cachedClient(account);
-                messages.addAll(recentMessages(gmail, account, "INBOX", max));
-                messages.addAll(recentMessages(gmail, account, "SPAM", max));
+                List<GmailMessageDto> listed = new ArrayList<>();
+                listed.addAll(recentMessages(gmail, account, "INBOX", max));
+                listed.addAll(recentMessages(gmail, account, "SPAM", max));
+                messages.addAll(listed);
+                messages.addAll(arrivedOutOfOrder(gmail, account, listed, max));
             }
             saveStatus(account, GmailAccountStatus.ACTIVE);
             return messages.stream()
@@ -218,6 +236,7 @@ public class GmailApiService {
                             .setMetadataHeaders(HEADERS)
                             .execute();
                     messageCache.put(key, message);
+                    logDateGap(account, message);
                     loaded.put(item.getId(), message);
                 } catch (GoogleJsonResponseException ex) {
                     if (ex.getStatusCode() != 404) { // 404: deleted since the list was read.
@@ -241,6 +260,91 @@ public class GmailApiService {
                 .map(item -> loaded.get(item.getId()))
                 .filter(message -> message != null)
                 .toList();
+    }
+
+    /**
+     * Gmail lists messages by their own date, so one that carries an old date is missing from the top of the
+     * list although it just arrived. Gmail's history is in order of arrival: take from it what the list lacks.
+     */
+    private List<GmailMessageDto> arrivedOutOfOrder(Gmail gmail, GmailAccount account, List<GmailMessageDto> listed, int max) throws Exception {
+        Set<String> known = new HashSet<>();
+        listed.forEach(message -> known.add(message.id()));
+        // Go back as far as the oldest message that will be shown.
+        List<BigInteger> starts = new ArrayList<>(listed.stream()
+                .sorted(BY_ARRIVAL)
+                .limit(max)
+                .map(message -> messageCache.get(account.getId() + ":" + message.id()))
+                .filter(message -> message != null && message.getHistoryId() != null)
+                .map(Message::getHistoryId)
+                .sorted()
+                .toList());
+        BigInteger firstSeen = firstHistoryIds.get(account.getId());
+        if (firstSeen == null) {
+            firstSeen = gmail.users().getProfile("me").execute().getHistoryId();
+            firstHistoryIds.put(account.getId(), firstSeen);
+        }
+        starts.add(firstSeen);
+
+        for (BigInteger start : starts) {
+            try {
+                List<Message> missing = addedSince(gmail, start).stream()
+                        .filter(message -> !known.contains(message.getId()))
+                        .toList();
+                // Ids grow with time: keep the newest. Not cached, because these can still be moved or deleted.
+                missing = missing.stream()
+                        .sorted(Comparator.comparing(Message::getId, Comparator.comparingInt(String::length).thenComparing(Comparator.naturalOrder())).reversed())
+                        .limit(max)
+                        .toList();
+                List<GmailMessageDto> found = new ArrayList<>();
+                for (Message message : loadMessages(gmail, account, missing, false)) {
+                    List<String> labels = message.getLabelIds() == null ? List.of() : message.getLabelIds();
+                    if (labels.contains("SPAM")) {
+                        found.add(toDto(account, "SPAM", message));
+                    } else if (labels.contains("INBOX")) {
+                        found.add(toDto(account, inboxCategory(message), message));
+                    }
+                }
+                return found;
+            } catch (GoogleJsonResponseException ex) {
+                if (ex.getStatusCode() != 404) { // 404: Gmail no longer keeps history that old.
+                    throw ex;
+                }
+            }
+        }
+        firstHistoryIds.remove(account.getId());
+        return List.of();
+    }
+
+    private List<Message> addedSince(Gmail gmail, BigInteger start) throws Exception {
+        Map<String, Message> added = new LinkedHashMap<>();
+        String page = null;
+        for (int i = 0; i < MAX_HISTORY_PAGES; i++) {
+            ListHistoryResponse response = gmail.users().history()
+                    .list("me")
+                    .setStartHistoryId(start)
+                    .setHistoryTypes(List.of("messageAdded"))
+                    .setMaxResults(500L)
+                    .setPageToken(page)
+                    .execute();
+            if (response.getHistory() != null) {
+                for (History history : response.getHistory()) {
+                    if (history.getMessagesAdded() == null) {
+                        continue;
+                    }
+                    for (HistoryMessageAdded item : history.getMessagesAdded()) {
+                        List<String> labels = item.getMessage().getLabelIds();
+                        if (labels != null && (labels.contains("INBOX") || labels.contains("SPAM"))) {
+                            added.put(item.getMessage().getId(), item.getMessage());
+                        }
+                    }
+                }
+            }
+            page = response.getNextPageToken();
+            if (page == null) {
+                break;
+            }
+        }
+        return List.copyOf(added.values());
     }
 
     private String inboxCategory(Message message) {
@@ -296,9 +400,16 @@ public class GmailApiService {
                 return List.of();
             }
 
-            List<GmailMessageDto> messages = loadMessages(gmail, account, response.getMessages(), false).stream()
+            List<GmailMessageDto> messages = new ArrayList<>(loadMessages(gmail, account, response.getMessages(), false).stream()
                     .map(message -> toDto(account, label, message))
-                    .toList();
+                    .toList());
+            boolean spam = "SPAM".equals(label);
+            if ((spam || "INBOX".equals(label)) && (query == null || query.isBlank())) {
+                arrivedOutOfOrder(gmail, account, messages, cappedMax(maxResults)).stream()
+                        .filter(message -> spam == "SPAM".equals(message.label()))
+                        .forEach(messages::add);
+                messages = messages.stream().sorted(BY_ARRIVAL).limit(cappedMax(maxResults)).toList();
+            }
             account.setStatus(GmailAccountStatus.ACTIVE);
             return messages;
         } catch (Exception ex) {
@@ -423,11 +534,21 @@ public class GmailApiService {
         return matcher.find() ? matcher.group(1).toLowerCase(Locale.ROOT) : "";
     }
 
-    private Instant receivedAt(Message message) {
-        if (message.getInternalDate() == null) {
-            return null;
+    /** Shows in the logs whether Gmail's own date can be trusted. No address or content is written. */
+    private void logDateGap(GmailAccount account, Message message) {
+        Instant arrived = receivedAt(message);
+        if (arrived == null || message.getInternalDate() == null) {
+            return;
         }
-        return Instant.ofEpochMilli(message.getInternalDate());
+        long hours = Duration.between(Instant.ofEpochMilli(message.getInternalDate()), arrived).toHours();
+        if (hours != 0) {
+            log.info("Account {}: a message arrived {} h away from the date Gmail gives it", account.getId(), hours);
+        }
+    }
+
+    private Instant receivedAt(Message message) {
+        Instant gmailDate = message.getInternalDate() == null ? null : Instant.ofEpochMilli(message.getInternalDate());
+        return ArrivalTime.of(headers(message, "Received"), gmailDate);
     }
 
     /** Gmail sends the preview with HTML entities such as &#39;. */

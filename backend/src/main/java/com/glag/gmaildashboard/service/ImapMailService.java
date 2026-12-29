@@ -216,10 +216,8 @@ public class ImapMailService {
     }
 
     private Instant receivedAt(Message message) throws Exception {
-        if (message.getReceivedDate() == null) {
-            return null;
-        }
-        return message.getReceivedDate().toInstant();
+        Instant serverDate = message.getReceivedDate() == null ? null : message.getReceivedDate().toInstant();
+        return ArrivalTime.of(headers(message, "Received"), serverDate);
     }
 
     private String snippet(String text) {
